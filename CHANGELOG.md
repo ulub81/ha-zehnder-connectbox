@@ -5,6 +5,10 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-26
+
+Reading the units takes about half the radio traffic of 0.4.1.
+
 ### Changed
 
 - Read fan speeds, temperatures and fault values every two minutes instead of
@@ -199,7 +203,8 @@ is published.
 - ComfoSpot 50 filter-timer reset button with gateway acknowledgements, state
   readback, and documented dashboard confirmation.
 
-[Unreleased]: https://github.com/ulub81/ha-zehnder-connectbox/compare/0.4.1...HEAD
+[Unreleased]: https://github.com/ulub81/ha-zehnder-connectbox/compare/0.4.2...HEAD
+[0.4.2]: https://github.com/ulub81/ha-zehnder-connectbox/compare/0.4.1...0.4.2
 [0.4.1]: https://github.com/ulub81/ha-zehnder-connectbox/compare/0.4.0...0.4.1
 [0.4.0]: https://github.com/ulub81/ha-zehnder-connectbox/releases/tag/0.4.0
 [0.3.1]: https://github.com/andyblenk/ha-zehnder-connectbox/compare/v0.3.0...v0.3.1
