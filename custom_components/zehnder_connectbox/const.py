@@ -15,7 +15,9 @@ DEFAULT_PORT = 36643
 DISCOVERY_TIMEOUT = 3.0
 PAIRING_TIMEOUT = 120.0
 POLL_INTERVAL = timedelta(seconds=10)
-PROPERTY_REFRESH_INTERVAL = 60.0
+# Each value is requested by radio. With a refresh every minute, the radio duty
+# cycle of a ConnectBox with four answering units rose to about 60 %.
+PROPERTY_REFRESH_INTERVAL = 2 * 60.0
 FILTER_PROPERTY_REFRESH_INTERVAL = 15 * 60.0
 
 SUPPORTED_PRODUCT_TYPE = 30

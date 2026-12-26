@@ -5,6 +5,13 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Read fan speeds, temperatures and fault values every two minutes instead of
+  every minute. Since 0.4.1 the units behind a silent one are read as well,
+  which raised the radio duty cycle of a ConnectBox with six ComfoSpot 50
+  units, two of which do not answer, from 37 % to 61 %.
+
 ## [0.4.1] - 2026-12-26
 
 A unit that does not answer no longer keeps the values of the other units from

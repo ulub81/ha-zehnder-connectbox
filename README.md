@@ -75,7 +75,7 @@ with sanitized integration diagnostics.
 - Multiple ConnectBoxes as separate Home Assistant config entries
 
 The integration reads gateway state every 10 seconds, fan speeds, temperatures,
-and fault values every minute, and filter counters every 15 minutes. If a
+and fault values every two minutes, and filter counters every 15 minutes. If a
 device value is not yet available, it is checked again during the next
 scheduled refresh. A unit that does not answer is read last and, after repeated
 failures, only every 15 minutes, so the other units stay up to date; the Home
