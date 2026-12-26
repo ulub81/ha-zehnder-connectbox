@@ -5,6 +5,57 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
+A rework of the integration from the ground up. Entities, their IDs, the
+pairing and the services stay the same; the changes in behaviour are listed
+below. The commands sent to the ConnectBox are byte for byte those of 0.4.2,
+checked against a simulated ConnectBox.
+
+### Added
+
+- Show per unit whether it reports its values. The ones it does not report are
+  listed as an attribute.
+- Set how often fan speeds and temperatures are requested (1–30 minutes) in
+  the options of the integration.
+- Show a change made in the official app within about a second instead of with
+  the next regular read.
+- Find a ConnectBox again that got another address in the local network.
+- Delete the device of a unit that is no longer attached to the ConnectBox.
+- Report in the diagnostics how reliable and how fast the connection is, how
+  much radio traffic the integration causes, and which values each unit answers.
+
+### Changed
+
+- Require Home Assistant 2025.8 or newer.
+- Request settings, sensor states and the error log only once an hour, along
+  with the filter counters, and fan speeds right after a level changed.
+- Finish the setup without waiting for the units; their values follow within
+  seconds.
+- Keep the last state for up to a minute when the connection is interrupted,
+  so automations do not trip over unavailable entities. Commands wait up to 20
+  seconds for the connection.
+- Show a fan speed or temperature as unavailable when it was not confirmed for
+  15 minutes. The ConnectBox keeps reporting the last one it received, which
+  could be days old.
+- **Behaviour:** turning a fan on without a speed keeps its level, or returns
+  to the last one if the unit was off, instead of selecting level 1. Turning a
+  fan off while the whole system is in standby does nothing.
+- Leave out the `time` attribute of the radio duty cycle and the last connection
+  of Home Assistant itself in the list of users, which caused a new state every
+  minute. Icons come from the icon file, so entities have no `icon` attribute.
+- Disable the summer ventilation role sensor by default for new units; the
+  select shows the same.
+
+### Fixed
+
+- Show the values of a unit that refuses some of them. A single refused value
+  used to end the reading of the whole unit.
+- Return to the last operating mode when the ventilation is switched on after
+  a restart of Home Assistant in standby, instead of always to manual.
+- Keep the chosen period of the absence planner over a restart.
+- Keep the history when the ConnectBox restarts and forgets it.
+
 ## [0.4.2] - 2026-12-26
 
 Reading the units takes about half the radio traffic of 0.4.1.
