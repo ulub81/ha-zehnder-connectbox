@@ -5,6 +5,12 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-26
+
+A unit that does not answer no longer keeps the values of the other units from
+being updated; checked on a ConnectBox with six ComfoSpot 50 units, two of
+which do not answer.
+
 ### Fixed
 
 - Keep the other units up to date when one does not answer. A single unit used
@@ -12,10 +18,10 @@ project follows [Semantic Versioning](https://semver.org/).
   counters of the units behind it in the list were never read. Such a unit is
   now read last and, after repeated failures, only every 15 minutes, and the
   log names it with the reason.
+- Ask a unit again for its fan state and settings after it rejected them,
+  instead of skipping them until the integration is reloaded.
 - Make up for a refresh that was cut short with the next one instead of up to
   15 minutes later.
-- Ask a unit for its fan state and settings again after it was out of reach
-  instead of skipping them until the integration is reloaded.
 - Reset a unit's filter timer even if another unit does not answer.
 
 ## [0.4.0] - 2026-11-20
@@ -181,8 +187,9 @@ is published.
 - ComfoSpot 50 filter-timer reset button with gateway acknowledgements, state
   readback, and documented dashboard confirmation.
 
-[Unreleased]: https://github.com/ulub81/ha-zehnder-connectbox/compare/v0.4.0...HEAD
-[0.4.0]: https://github.com/ulub81/ha-zehnder-connectbox/releases/tag/v0.4.0
+[Unreleased]: https://github.com/ulub81/ha-zehnder-connectbox/compare/0.4.1...HEAD
+[0.4.1]: https://github.com/ulub81/ha-zehnder-connectbox/compare/0.4.0...0.4.1
+[0.4.0]: https://github.com/ulub81/ha-zehnder-connectbox/releases/tag/0.4.0
 [0.3.1]: https://github.com/andyblenk/ha-zehnder-connectbox/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/andyblenk/ha-zehnder-connectbox/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/andyblenk/ha-zehnder-connectbox/releases/tag/v0.2.0

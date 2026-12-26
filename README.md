@@ -439,7 +439,8 @@ See the [changelog](CHANGELOG.md) for release details and upgrade notes.
 Version 0.4.0 adds the remaining functions of the official app for ComfoSpot
 50 systems: boost, unit and room settings, schedules, absence planner, presence
 while the schedule runs, history, system settings and the firmware update.
-Supply-only operation is still switched at the unit itself.
+Supply-only operation is still switched at the unit itself. Version 0.4.1 keeps
+the values of the other units up to date when a unit does not answer.
 
 ## License and acknowledgements
 
