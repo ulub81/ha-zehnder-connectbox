@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from enum import IntEnum
+from typing import NamedTuple
+
+from .errors import ProtocolError
 
 
-class ProtobufDecodeError(ValueError):
+class ProtobufDecodeError(ProtocolError):
     """Raised when a message cannot be decoded safely."""
 
 
@@ -19,13 +21,19 @@ class WireType(IntEnum):
     FIXED_32 = 5
 
 
-@dataclass(frozen=True, slots=True)
-class Field:
+_WIRE_TYPES = {int(item): item for item in WireType}
+_FIXED_LENGTHS = {WireType.FIXED_64: 8, WireType.FIXED_32: 4}
+
+
+class Field(NamedTuple):
     """A decoded wire field."""
 
     number: int
     wire_type: WireType
     value: int | bytes
+
+
+type Fields = tuple[Field, ...]
 
 
 def encode_varint(value: int) -> bytes:
@@ -62,39 +70,47 @@ def encode_string(number: int, value: str) -> bytes:
     return encode_bytes(number, value.encode())
 
 
-def decode_fields(message: bytes) -> tuple[Field, ...]:
+def encode_field(field: Field) -> bytes:
+    """Encode one already decoded field again."""
+    if field.wire_type is WireType.VARINT:
+        return encode_uint(field.number, int(field.value))
+    value = bytes(field.value)
+    if field.wire_type is WireType.BYTES:
+        return encode_bytes(field.number, value)
+    if len(value) != _FIXED_LENGTHS[field.wire_type]:
+        raise ProtocolError("invalid fixed-width Protocol Buffers field")
+    return _field_key(field.number, field.wire_type) + value
+
+
+def encode_fields(fields: Fields) -> bytes:
+    """Encode decoded fields again, including those with an unknown meaning."""
+    return b"".join(encode_field(field) for field in fields)
+
+
+def decode_fields(message: bytes) -> Fields:
     """Decode the supported wire types without interpreting message schemas."""
     fields: list[Field] = []
     offset = 0
-    while offset < len(message):
+    size = len(message)
+    while offset < size:
         key, offset = _decode_varint(message, offset)
         number = key >> 3
         if number == 0:
             raise ProtobufDecodeError("invalid field number 0")
-        try:
-            wire_type = WireType(key & 0x07)
-        except ValueError as err:
-            raise ProtobufDecodeError("unsupported wire type") from err
-
+        wire_type = _WIRE_TYPES.get(key & 0x07)
+        if wire_type is None:
+            raise ProtobufDecodeError("unsupported wire type")
+        value: int | bytes
         if wire_type is WireType.VARINT:
             value, offset = _decode_varint(message, offset)
-        elif wire_type is WireType.BYTES:
-            length, offset = _decode_varint(message, offset)
-            end = offset + length
-            if end > len(message):
-                raise ProtobufDecodeError("truncated length-delimited field")
-            value = message[offset:end]
-            offset = end
-        elif wire_type is WireType.FIXED_64:
-            end = offset + 8
-            if end > len(message):
-                raise ProtobufDecodeError("truncated fixed64 field")
-            value = message[offset:end]
-            offset = end
         else:
-            end = offset + 4
-            if end > len(message):
-                raise ProtobufDecodeError("truncated fixed32 field")
+            if wire_type is WireType.BYTES:
+                length, offset = _decode_varint(message, offset)
+            else:
+                length = _FIXED_LENGTHS[wire_type]
+            end = offset + length
+            if end > size:
+                raise ProtobufDecodeError(f"truncated {wire_type.name} field")
             value = message[offset:end]
             offset = end
         fields.append(Field(number, wire_type, value))
@@ -102,15 +118,20 @@ def decode_fields(message: bytes) -> tuple[Field, ...]:
 
 
 def _decode_varint(message: bytes, offset: int) -> tuple[int, int]:
-    value = 0
-    for shift in range(0, 70, 7):
-        if offset >= len(message):
-            raise ProtobufDecodeError("truncated varint")
-        current = message[offset]
+    try:
+        value = message[offset]
         offset += 1
-        value |= (current & 0x7F) << shift
-        if current < 0x80:
+        if value < 0x80:
             return value, offset
+        value &= 0x7F
+        for shift in range(7, 70, 7):
+            current = message[offset]
+            offset += 1
+            value |= (current & 0x7F) << shift
+            if current < 0x80:
+                return value, offset
+    except IndexError:
+        raise ProtobufDecodeError("truncated varint") from None
     raise ProtobufDecodeError("varint is longer than 10 bytes")
 
 
@@ -124,7 +145,7 @@ def decode_packed_uints(value: bytes) -> tuple[int, ...]:
     return tuple(values)
 
 
-def uint_value(fields: tuple[Field, ...], number: int) -> int | None:
+def uint_value(fields: Fields, number: int) -> int | None:
     """Return the first varint value for a field number."""
     for field in fields:
         if field.number == number and field.wire_type is WireType.VARINT:
@@ -132,7 +153,7 @@ def uint_value(fields: tuple[Field, ...], number: int) -> int | None:
     return None
 
 
-def bytes_value(fields: tuple[Field, ...], number: int) -> bytes | None:
+def bytes_value(fields: Fields, number: int) -> bytes | None:
     """Return the first byte value for a field number."""
     for field in fields:
         if field.number == number and field.wire_type is WireType.BYTES:
@@ -140,7 +161,13 @@ def bytes_value(fields: tuple[Field, ...], number: int) -> bytes | None:
     return None
 
 
-def uint_values(fields: tuple[Field, ...], number: int) -> tuple[int, ...]:
+def text_value(fields: Fields, number: int) -> str | None:
+    """Return the first text for a field number; an empty one counts as missing."""
+    value = bytes_value(fields, number)
+    return value.decode(errors="replace") if value else None
+
+
+def uint_values(fields: Fields, number: int) -> tuple[int, ...]:
     """Return every varint value for a field number."""
     return tuple(
         int(field.value)
@@ -149,10 +176,18 @@ def uint_values(fields: tuple[Field, ...], number: int) -> tuple[int, ...]:
     )
 
 
-def bytes_values(fields: tuple[Field, ...], number: int) -> tuple[bytes, ...]:
+def bytes_values(fields: Fields, number: int) -> tuple[bytes, ...]:
     """Return every byte value for a field number."""
     return tuple(
         bytes(field.value)
         for field in fields
         if field.number == number and field.wire_type is WireType.BYTES
     )
+
+
+def repeated_uints(fields: Fields, number: int) -> tuple[int, ...]:
+    """Return a repeated number field, written one by one or packed."""
+    values = list(uint_values(fields, number))
+    for packed in bytes_values(fields, number):
+        values.extend(decode_packed_uints(packed))
+    return tuple(values)

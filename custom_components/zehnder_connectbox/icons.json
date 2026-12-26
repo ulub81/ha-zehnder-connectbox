@@ -55,6 +55,33 @@
       },
       "filter_maximum": {
         "default": "mdi:air-filter"
+      },
+      "day_plan": {
+        "default": "mdi:calendar-clock"
+      },
+      "week_plan": {
+        "default": "mdi:calendar-week"
+      },
+      "history": {
+        "default": "mdi:history"
+      },
+      "radio_duty_cycle": {
+        "default": "mdi:radio-tower"
+      },
+      "users": {
+        "default": "mdi:account-multiple"
+      },
+      "country": {
+        "default": "mdi:earth"
+      },
+      "network_connection": {
+        "default": "mdi:lan"
+      },
+      "system_version": {
+        "default": "mdi:tag"
+      },
+      "firmware_update": {
+        "default": "mdi:update"
       }
     },
     "binary_sensor": {
@@ -63,12 +90,78 @@
         "state": {
           "on": "mdi:arrow-right-bold"
         }
+      },
+      "absence_active": {
+        "default": "mdi:bag-suitcase"
       }
     },
     "button": {
       "reset_filter_timer": {
         "default": "mdi:air-filter"
       }
+    },
+    "datetime": {
+      "absence_start": {
+        "default": "mdi:calendar-clock"
+      },
+      "absence_end": {
+        "default": "mdi:calendar-clock"
+      }
+    },
+    "number": {
+      "boost_duration": {
+        "default": "mdi:fan-clock"
+      },
+      "level_one_runtime": {
+        "default": "mdi:fan-clock"
+      }
+    },
+    "select": {
+      "active_week_plan": {
+        "default": "mdi:calendar-week"
+      },
+      "system_language": {
+        "default": "mdi:translate"
+      },
+      "room_type": {
+        "default": "mdi:floor-plan"
+      }
+    },
+    "switch": {
+      "presence": {
+        "default": "mdi:home-account"
+      },
+      "absence_planner": {
+        "default": "mdi:bag-suitcase"
+      },
+      "remote_access": {
+        "default": "mdi:cloud-lock"
+      },
+      "boost": {
+        "default": "mdi:fan-plus"
+      }
+    },
+    "text": {
+      "site_name": {
+        "default": "mdi:home-edit"
+      },
+      "room_name": {
+        "default": "mdi:rename"
+      }
+    }
+  },
+  "services": {
+    "save_day_plan": {
+      "service": "mdi:calendar-edit"
+    },
+    "remove_day_plan": {
+      "service": "mdi:calendar-remove"
+    },
+    "save_week_plan": {
+      "service": "mdi:calendar-edit"
+    },
+    "remove_week_plan": {
+      "service": "mdi:calendar-remove"
     }
   }
 }

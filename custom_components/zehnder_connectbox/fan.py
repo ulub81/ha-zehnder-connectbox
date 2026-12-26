@@ -1,135 +1,128 @@
-"""Fan controls for supported ConnectBox ventilation units."""
+"""Level control of the ventilation units."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Any
 
-from homeassistant.components.fan import FanEntity, FanEntityFeature
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.components.fan import (
+    FanEntity,
+    FanEntityDescription,
+    FanEntityFeature,
+)
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import ZehnderConnectBoxConfigEntry
-from .const import SENSOR_MODE_LEVEL, VENTILATION_LEVELS
-from .entity import ConnectBoxDeviceEntity, supported_device_ids
-from .models import RunMode
-from .profiles import supports_sensor_mode
+from .api.const import SENSOR_MODE_LEVEL, VENTILATION_LEVELS
+from .api.models import GatewaySnapshot, RunMode, RunState
+from .api.profiles import supports_sensor_mode
+from .coordinator import ConnectBoxConfigEntry
+from .entity import EntityRequest, UnitEntity, async_add_when_reported, supported_units
 
-# Preset names are translation keys, so the frontend shows them in the user's
-# language ("Stufe 1" … "Stufe 4", "Automatik (Sensor)").
+PARALLEL_UPDATES = 0
+
+VENTILATION = FanEntityDescription(key="ventilation")
+# The names are translation keys, so the frontend shows them in the user's
+# language.
 PRESET_LEVELS = {
     "level_1": 1,
     "level_2": 2,
     "level_3": 3,
     "level_4": 4,
+    "auto": SENSOR_MODE_LEVEL,
 }
-PRESET_AUTO = "auto"
+LEVEL_PRESETS = {level: name for name, level in PRESET_LEVELS.items()}
+HIGHEST_LEVEL = VENTILATION_LEVELS[-1]
+DEFAULT_LEVEL = 1
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ZehnderConnectBoxConfigEntry,
+    entry: ConnectBoxConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up fan entities and add newly attached devices dynamically."""
-    coordinator = entry.runtime_data
-    known: set[int] = set()
+    """Add a fan for each unit."""
 
-    @callback
-    def add_new_entities() -> None:
-        new_ids = supported_device_ids(coordinator) - known
-        if new_ids:
-            async_add_entities(
-                ConnectBoxFan(coordinator, device_id) for device_id in sorted(new_ids)
-            )
-            known.update(new_ids)
+    def reported(snapshot: GatewaySnapshot) -> Iterator[EntityRequest]:
+        for unit in supported_units(snapshot):
+            yield VentilationFan, VENTILATION, unit.device.device_id
 
-    add_new_entities()
-    entry.async_on_unload(coordinator.async_add_listener(add_new_entities))
+    async_add_when_reported(entry, async_add_entities, reported)
 
 
-class ConnectBoxFan(ConnectBoxDeviceEntity, FanEntity):
-    """Ventilation-level control for one attached unit."""
+class VentilationFan(UnitEntity, FanEntity):
+    """Level of a unit's room for the active situation."""
 
-    _attr_translation_key = "ventilation"
     _attr_supported_features = (
         FanEntityFeature.SET_SPEED
         | FanEntityFeature.PRESET_MODE
         | FanEntityFeature.TURN_ON
         | FanEntityFeature.TURN_OFF
     )
-    _attr_percentage_step = 25
-    _attr_speed_count = 4
-
-    def __init__(self, coordinator, device_id: int) -> None:
-        super().__init__(coordinator, device_id)
-        gateway_uuid = coordinator.entry.data["gateway_uuid"]
-        self._attr_unique_id = f"{gateway_uuid}_{device_id}_ventilation"
+    _attr_speed_count = HIGHEST_LEVEL
 
     @property
-    def _room_level(self) -> int | None:
+    def _run_state(self) -> RunState:
+        return self.coordinator.data.run_state
+
+    @property
+    def _level(self) -> int | None:
         """Return the room's current level, including changes on the unit."""
-        data = self.device_data
-        if data is None or self.coordinator.data is None:
+        unit = self.unit
+        if unit is None:
             return None
-        room, _device = data
-        return room.current_level(self.coordinator.data.run_state.temperature_mode)
-
-    @property
-    def preset_modes(self) -> list[str]:
-        """Offer sensor-controlled operation only for units with a sensor board."""
-        modes = list(PRESET_LEVELS)
-        data = self.device_data
-        if data is not None and supports_sensor_mode(*data):
-            modes.append(PRESET_AUTO)
-        return modes
+        return unit.room.current_level(self._run_state.temperature_mode)
 
     @property
     def is_on(self) -> bool | None:
-        """Return whether this unit is actively ventilating."""
-        if self.coordinator.data is None:
-            return None
-        if self.coordinator.data.run_state.run_mode == RunMode.OFF:
+        """Return whether the unit is ventilating."""
+        if self._run_state.run_mode == RunMode.OFF:
             return False
-        level = self._room_level
-        if level == SENSOR_MODE_LEVEL:
-            return True
-        return level > 0 if level in VENTILATION_LEVELS else None
+        level = self._level
+        if level not in (*VENTILATION_LEVELS, SENSOR_MODE_LEVEL):
+            return None
+        return level != 0
 
     @property
     def percentage(self) -> int | None:
-        """Map verified ventilation levels 1–4 to Home Assistant percentage.
+        """Return the level as a share of the highest one.
 
-        The level chosen by the unit in sensor-controlled operation is not
-        reported, so no percentage is shown while the Auto preset is active.
+        The level a unit chose in sensor-controlled operation is not reported,
+        so there is no percentage while it is active.
         """
-        level = self._room_level
-        return level * 25 if level in VENTILATION_LEVELS else None
+        level = self._level
+        if level is None or level not in VENTILATION_LEVELS:
+            return None
+        return level * 100 // HIGHEST_LEVEL
+
+    @property
+    def preset_modes(self) -> list[str]:
+        """Return the levels, and sensor operation with a sensor board."""
+        unit = self.unit
+        sensor_mode = unit is not None and supports_sensor_mode(unit.room, unit.device)
+        return [
+            name
+            for name, level in PRESET_LEVELS.items()
+            if sensor_mode or level != SENSOR_MODE_LEVEL
+        ]
 
     @property
     def preset_mode(self) -> str | None:
-        """Return the current ventilation level or sensor mode as a preset."""
-        level = self._room_level
-        if level == SENSOR_MODE_LEVEL:
-            return PRESET_AUTO
-        return next(
-            (name for name, value in PRESET_LEVELS.items() if value == level),
-            None,
-        )
+        """Return the current level or sensor-controlled operation."""
+        return LEVEL_PRESETS.get(self._level or 0)
 
     async def async_set_percentage(self, percentage: int) -> None:
-        """Set a verified level or enter standby for zero percent."""
+        """Set the nearest level, or switch off for zero percent."""
         if percentage == 0:
             await self.async_turn_off()
             return
-        level = max(1, min(4, round(percentage / 25)))
-        await self._async_set_room_level(level)
+        await self._async_set_level(
+            max(1, min(HIGHEST_LEVEL, round(percentage * HIGHEST_LEVEL / 100)))
+        )
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
-        """Set a named ventilation level or sensor-controlled operation."""
-        if preset_mode == PRESET_AUTO:
-            await self._async_set_room_level(SENSOR_MODE_LEVEL)
-            return
-        await self.async_set_percentage(PRESET_LEVELS[preset_mode] * 25)
+        """Set a level or sensor-controlled operation."""
+        await self._async_set_level(PRESET_LEVELS[preset_mode])
 
     async def async_turn_on(
         self,
@@ -137,9 +130,11 @@ class ConnectBoxFan(ConnectBoxDeviceEntity, FanEntity):
         preset_mode: str | None = None,
         **kwargs: Any,
     ) -> None:
-        """Wake the system and use level 1 when no speed is supplied.
+        """Leave standby; without a speed, the level stays as it is.
 
-        Sensor-controlled operation is kept when the room already uses it.
+        A unit whose own level is standby returns to its last one. Another
+        situation may apply after the standby of the system, and the units need
+        a moment to report its level, so then the configured one counts.
         """
         if preset_mode is not None:
             await self.async_set_preset_mode(preset_mode)
@@ -147,31 +142,35 @@ class ConnectBoxFan(ConnectBoxDeviceEntity, FanEntity):
         if percentage is not None:
             await self.async_set_percentage(percentage)
             return
-        if self._room_level == SENSOR_MODE_LEVEL:
-            await self._async_wake_system()
+        standby = self._run_state.run_mode == RunMode.OFF
+        await self.coordinator.async_wake()
+        unit = self.unit
+        if unit is None:
             return
-        await self._async_set_room_level(1)
+        configured = unit.room.level_for_mode(self._run_state.temperature_mode)
+        if not (configured if standby else self._level):
+            await self._async_set_level(
+                configured or self.coordinator.last_level(unit.room) or DEFAULT_LEVEL
+            )
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        """Use device level 0 where reported, otherwise use global standby."""
-        data = self.device_data
-        if data is not None and data[1].level_zero_supported:
-            await self.coordinator.async_set_level(data[0].room_id, 0)
+        """Set the unit's own standby, or that of the system if it has none."""
+        unit = self.unit
+        if unit is None or self._run_state.run_mode == RunMode.OFF:
+            return
+        if unit.device.level_zero_supported:
+            await self.coordinator.async_execute(
+                self.coordinator.client.set_level(unit.room.room_id, 0)
+            )
         else:
             await self.coordinator.async_set_power(False)
 
-    async def _async_wake_system(self) -> None:
-        """Leave global standby before a room value is applied."""
-        if (
-            self.coordinator.data is not None
-            and self.coordinator.data.run_state.run_mode == RunMode.OFF
-        ):
-            await self.coordinator.async_set_power(True)
-
-    async def _async_set_room_level(self, level: int) -> None:
-        """Wake the system if needed and write the active room value."""
-        data = self.device_data
-        if data is None:
+    async def _async_set_level(self, level: int) -> None:
+        """Leave standby if needed and set the level of the room."""
+        unit = self.unit
+        if unit is None:
             return
-        await self._async_wake_system()
-        await self.coordinator.async_set_level(data[0].room_id, level)
+        await self.coordinator.async_wake()
+        await self.coordinator.async_execute(
+            self.coordinator.client.set_level(unit.room.room_id, level)
+        )

@@ -1,81 +1,56 @@
-"""Maintenance actions for supported ConnectBox ventilation units."""
+"""Maintenance actions of the ventilation units."""
 
 from __future__ import annotations
 
-from homeassistant.components.button import ButtonEntity
+from collections.abc import Iterator
+
+from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import ZehnderConnectBoxConfigEntry
-from .const import CONF_GATEWAY_UUID, PRODUCT_VARIANT_COMFOSPOT_50
-from .entity import ConnectBoxDeviceEntity
-from .models import AttachedDevice
-from .profiles import FILTER_RUNTIME, is_supported
+from .api.models import GatewaySnapshot
+from .api.profiles import supports_filter_reset
+from .coordinator import ConnectBoxConfigEntry
+from .entity import EntityRequest, UnitEntity, async_add_when_reported, supported_units
 
+PARALLEL_UPDATES = 0
 
-def _supports_filter_reset(device: AttachedDevice) -> bool:
-    """Return whether the verified ComfoSpot filter counter is writable."""
-    value = device.property_bytes(FILTER_RUNTIME.key)
-    return (
-        is_supported(device)
-        and device.product_variant == PRODUCT_VARIANT_COMFOSPOT_50
-        and value is not None
-        and len(value) == FILTER_RUNTIME.length
-    )
+FILTER_RESET = ButtonEntityDescription(
+    key="reset_filter_timer", entity_category=EntityCategory.CONFIG
+)
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ZehnderConnectBoxConfigEntry,
+    entry: ConnectBoxConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up filter-reset buttons and add newly attached devices dynamically."""
-    coordinator = entry.runtime_data
-    known: set[int] = set()
+    """Add a filter reset for each unit that reports its filter runtime."""
 
-    @callback
-    def add_new_entities() -> None:
-        if coordinator.data is None:
-            return
-        supported = {
-            device.device_id
-            for room in coordinator.data.rooms
-            for device in room.devices
-            if _supports_filter_reset(device)
-        }
-        new_ids = supported - known
-        if new_ids:
-            async_add_entities(
-                ConnectBoxFilterResetButton(coordinator, device_id)
-                for device_id in sorted(new_ids)
-            )
-            known.update(new_ids)
+    def reported(snapshot: GatewaySnapshot) -> Iterator[EntityRequest]:
+        for unit in supported_units(snapshot):
+            if supports_filter_reset(unit.device):
+                yield FilterResetButton, FILTER_RESET, unit.device.device_id
 
-    add_new_entities()
-    entry.async_on_unload(coordinator.async_add_listener(add_new_entities))
+    async_add_when_reported(entry, async_add_entities, reported)
 
 
-class ConnectBoxFilterResetButton(ConnectBoxDeviceEntity, ButtonEntity):
-    """Reset the filter timer after physical filter maintenance."""
-
-    _attr_translation_key = "reset_filter_timer"
-    _attr_entity_category = EntityCategory.CONFIG
-    _attr_icon = "mdi:air-filter"
-
-    def __init__(self, coordinator, device_id: int) -> None:
-        super().__init__(coordinator, device_id)
-        gateway_uuid = coordinator.entry.data[CONF_GATEWAY_UUID]
-        self._attr_unique_id = f"{gateway_uuid}_{device_id}_reset_filter_timer"
+class FilterResetButton(UnitEntity, ButtonEntity):
+    """Reset the filter timer after the filter was replaced."""
 
     @property
     def available(self) -> bool:
-        """Only allow reset while the verified runtime property is available."""
-        if not super().available:
-            return False
-        data = self.device_data
-        return data is not None and _supports_filter_reset(data[1])
+        """Return whether the unit reports a runtime that can be reset."""
+        unit = self.unit
+        return (
+            super().available
+            and unit is not None
+            and supports_filter_reset(unit.device)
+        )
 
     async def async_press(self) -> None:
-        """Run the gateway-confirmed filter reset sequence."""
-        await self.coordinator.async_reset_filter_timer(self.device_id)
+        """Acknowledge the replacement and reset the runtime."""
+        await self.coordinator.async_execute(
+            self.coordinator.client.reset_filter_timer(self.device_id)
+        )

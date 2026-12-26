@@ -43,7 +43,7 @@ def fan_status(
 
     Global standby wins over everything, then a running boost, then a running
     summer ventilation the unit takes part in. Otherwise the room's level is
-    shown: 0 as standby, 1–4 as level, 5 as sensor-controlled operation.
+    shown: 0 as standby, 1 to 4 as level, 5 as sensor-controlled operation.
     """
     if run_state.run_mode == RunMode.OFF:
         return STATUS_OFF
@@ -75,16 +75,3 @@ def situation_name(temperature_mode: int) -> str | None:
         return SITUATIONS[TemperatureMode(temperature_mode)]
     except ValueError:
         return None
-
-
-def error_codes(device: AttachedDevice) -> list[int]:
-    """Return the active fault codes the gateway reports, without duplicates.
-
-    The unit's error log (class 37) is history and not included; see
-    profiles.error_log.
-    """
-    codes: list[int] = []
-    for code in device.errors:
-        if code != 0 and code not in codes:
-            codes.append(code)
-    return codes

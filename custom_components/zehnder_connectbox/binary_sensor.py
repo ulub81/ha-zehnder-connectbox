@@ -1,9 +1,10 @@
-"""Status and problem indicators for supported ConnectBox ventilation units."""
+"""Indicators of the ConnectBox and its ventilation units."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from typing import Any
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
@@ -11,223 +12,162 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntityDescription,
 )
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import ZehnderConnectBoxConfigEntry
-from .const import CONF_GATEWAY_UUID
-from .entity import (
-    ConnectBoxDeviceEntity,
-    ConnectBoxGatewayEntity,
-    supported_device_ids,
-)
-from .models import GatewaySnapshot
-from .profiles import (
+from .api.models import GatewaySnapshot, Unit
+from .api.profiles import (
     CO2_SENSOR_STATUS,
-    EXHAUST_FAN_ENABLED,
     EXTRACT_AIR_SENSOR_STATUS,
     HUMIDITY_SENSOR_STATUS,
     INCOMING_AIR_SENSOR_STATUS,
+    VALUE_NAMES,
     PropertySpec,
+    error_codes,
     has_fault,
     has_filter_warning,
     sensor_available,
+    settings_verified,
     supply_only_operation,
-    supports_sensor_status,
 )
-from .status import error_codes
+from .coordinator import ConnectBoxConfigEntry
+from .entity import (
+    EntityRequest,
+    GatewayEntity,
+    UnitEntity,
+    async_add_when_reported,
+    supported_units,
+)
+
+PARALLEL_UPDATES = 0
 
 
 @dataclass(frozen=True, kw_only=True)
-class ConnectBoxBinarySensorDescription(BinarySensorEntityDescription):
-    """Describe a device status indicator."""
+class UnitIndicatorDescription(BinarySensorEntityDescription):
+    """Describe an indicator of a unit."""
 
-    kind: str
-    status_spec: PropertySpec | None = None
-
-
-BINARY_SENSORS = (
-    ConnectBoxBinarySensorDescription(
-        key="supply_only",
-        translation_key="supply_only",
-        kind="supply_only",
-        status_spec=EXHAUST_FAN_ENABLED,
-    ),
-    ConnectBoxBinarySensorDescription(
-        key="filter_warning",
-        translation_key="filter_warning",
-        device_class=BinarySensorDeviceClass.PROBLEM,
-        entity_category=EntityCategory.DIAGNOSTIC,
-        kind="filter",
-    ),
-    ConnectBoxBinarySensorDescription(
-        key="fault",
-        translation_key="fault",
-        device_class=BinarySensorDeviceClass.PROBLEM,
-        entity_category=EntityCategory.DIAGNOSTIC,
-        kind="fault",
-    ),
-    ConnectBoxBinarySensorDescription(
-        key="extract_air_sensor_available",
-        translation_key="extract_air_sensor_available",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        kind="sensor_availability",
-        status_spec=EXTRACT_AIR_SENSOR_STATUS,
-    ),
-    ConnectBoxBinarySensorDescription(
-        key="incoming_air_sensor_available",
-        translation_key="incoming_air_sensor_available",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        kind="sensor_availability",
-        status_spec=INCOMING_AIR_SENSOR_STATUS,
-    ),
-    ConnectBoxBinarySensorDescription(
-        key="humidity_sensor_available",
-        translation_key="humidity_sensor_available",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        kind="sensor_availability",
-        status_spec=HUMIDITY_SENSOR_STATUS,
-    ),
-    ConnectBoxBinarySensorDescription(
-        key="co2_sensor_available",
-        translation_key="co2_sensor_available",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        kind="sensor_availability",
-        status_spec=CO2_SENSOR_STATUS,
-    ),
-)
+    value_fn: Callable[[Unit], bool | None]
+    exists_fn: Callable[[Unit], bool] = lambda _unit: True
+    attributes_fn: Callable[[Unit], dict[str, Any]] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
-class ConnectBoxGatewayBinarySensorDescription(BinarySensorEntityDescription):
-    """Describe a gateway-wide indicator."""
+class GatewayIndicatorDescription(BinarySensorEntityDescription):
+    """Describe an indicator of the ConnectBox itself."""
 
     value_fn: Callable[[GatewaySnapshot], bool | None]
 
 
-GATEWAY_BINARY_SENSORS = (
+def _sensor_indicator(key: str, spec: PropertySpec) -> UnitIndicatorDescription:
+    """Describe whether one of the unit's sensors is available."""
+    return UnitIndicatorDescription(
+        key=key,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda unit: sensor_available(unit.device, spec),
+        exists_fn=lambda unit: settings_verified(unit.device),
+    )
+
+
+UNIT_INDICATORS = (
+    # Whether the unit answers the requests of the ConnectBox for its values.
+    # The ConnectBox keeps reporting the last ones of a unit that does not.
+    UnitIndicatorDescription(
+        key="responding",
+        device_class=BinarySensorDeviceClass.CONNECTIVITY,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda unit: unit.device.responding,
+        attributes_fn=lambda unit: {
+            "missing_values": [
+                VALUE_NAMES[value_id] for value_id in unit.device.refused_values
+            ]
+        },
+    ),
+    UnitIndicatorDescription(
+        key="supply_only",
+        value_fn=lambda unit: supply_only_operation(unit.device),
+        exists_fn=lambda unit: settings_verified(unit.device),
+    ),
+    UnitIndicatorDescription(
+        key="filter_warning",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda unit: has_filter_warning(unit.device),
+    ),
+    UnitIndicatorDescription(
+        key="fault",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda unit: has_fault(unit.device),
+        attributes_fn=lambda unit: {"error_codes": error_codes(unit.device)},
+    ),
+    _sensor_indicator("extract_air_sensor_available", EXTRACT_AIR_SENSOR_STATUS),
+    _sensor_indicator("incoming_air_sensor_available", INCOMING_AIR_SENSOR_STATUS),
+    _sensor_indicator("humidity_sensor_available", HUMIDITY_SENSOR_STATUS),
+    _sensor_indicator("co2_sensor_available", CO2_SENSOR_STATUS),
+)
+GATEWAY_INDICATORS = (
     # The run state's standbyModeActive: the absence planner's period runs.
-    ConnectBoxGatewayBinarySensorDescription(
-        key="absence_active",
-        translation_key="absence_active",
-        icon="mdi:bag-suitcase",
-        value_fn=lambda snapshot: snapshot.run_state.standby,
+    GatewayIndicatorDescription(
+        key="absence_active", value_fn=lambda snapshot: snapshot.run_state.standby
     ),
 )
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ZehnderConnectBoxConfigEntry,
+    entry: ConnectBoxConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up binary sensors and add attached devices dynamically."""
-    coordinator = entry.runtime_data
-    known: set[int] = set()
-    known_gateway: set[str] = set()
+    """Add the indicators of the ConnectBox and its units."""
 
-    @callback
-    def add_new_entities() -> None:
-        if coordinator.data is not None:
-            new_gateway = [
-                description
-                for description in GATEWAY_BINARY_SENSORS
-                if description.key not in known_gateway
-                and description.value_fn(coordinator.data) is not None
-            ]
-            if new_gateway:
-                async_add_entities(
-                    ConnectBoxGatewayBinarySensor(coordinator, description)
-                    for description in new_gateway
-                )
-                known_gateway.update(description.key for description in new_gateway)
-        new_ids = supported_device_ids(coordinator) - known
-        if new_ids:
-            status_ids = {
-                device.device_id
-                for room in coordinator.data.rooms
-                for device in room.devices
-                if supports_sensor_status(device)
-            }
-            async_add_entities(
-                ConnectBoxBinarySensor(coordinator, device_id, description)
-                for device_id in sorted(new_ids)
-                for description in BINARY_SENSORS
-                if description.status_spec is None or device_id in status_ids
-            )
-            known.update(new_ids)
+    def reported(snapshot: GatewaySnapshot) -> Iterator[EntityRequest]:
+        for description in GATEWAY_INDICATORS:
+            if description.value_fn(snapshot) is not None:
+                yield GatewayIndicator, description
+        for unit in supported_units(snapshot):
+            for indicator in UNIT_INDICATORS:
+                if indicator.exists_fn(unit):
+                    yield UnitIndicator, indicator, unit.device.device_id
 
-    add_new_entities()
-    entry.async_on_unload(coordinator.async_add_listener(add_new_entities))
+    async_add_when_reported(entry, async_add_entities, reported)
 
 
-class ConnectBoxBinarySensor(ConnectBoxDeviceEntity, BinarySensorEntity):
-    """One device diagnostic indicator."""
+class UnitIndicator(UnitEntity, BinarySensorEntity):
+    """One indicator of a unit."""
 
-    entity_description: ConnectBoxBinarySensorDescription
-
-    def __init__(self, coordinator, device_id: int, description) -> None:
-        super().__init__(coordinator, device_id)
-        self.entity_description = description
-        gateway_uuid = coordinator.entry.data[CONF_GATEWAY_UUID]
-        self._attr_unique_id = f"{gateway_uuid}_{device_id}_{description.key}"
+    entity_description: UnitIndicatorDescription
 
     @property
     def is_on(self) -> bool | None:
-        """Return the operating, problem, or sensor-availability state."""
-        data = self.device_data
-        if data is None:
-            return None
-        device = data[1]
-        if self.entity_description.kind == "supply_only":
-            return supply_only_operation(device)
-        if self.entity_description.status_spec is not None:
-            return sensor_available(device, self.entity_description.status_spec)
-        if self.entity_description.kind == "filter":
-            return has_filter_warning(device)
-        return has_fault(device)
-
-    @property
-    def extra_state_attributes(self) -> dict[str, object] | None:
-        """List the active fault codes on the fault indicator."""
-        if self.entity_description.kind != "fault":
-            return None
-        data = self.device_data
-        if data is None:
-            return None
-        return {"error_codes": error_codes(data[1])}
+        """Return the state the unit reported."""
+        unit = self.unit
+        return self.entity_description.value_fn(unit) if unit is not None else None
 
     @property
     def available(self) -> bool:
-        """Keep missing or unrecognized status values unavailable."""
-        if not super().available:
-            return False
-        if (
-            self.entity_description.kind == "filter"
-            or self.entity_description.status_spec is not None
-        ):
-            return self.is_on is not None
-        return True
+        """Return whether the state is known."""
+        return super().available and self.is_on is not None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return the details, if the indicator has any."""
+        unit = self.unit
+        if unit is None or self.entity_description.attributes_fn is None:
+            return None
+        return self.entity_description.attributes_fn(unit)
 
 
-class ConnectBoxGatewayBinarySensor(ConnectBoxGatewayEntity, BinarySensorEntity):
-    """One gateway-wide indicator."""
+class GatewayIndicator(GatewayEntity, BinarySensorEntity):
+    """One indicator of the ConnectBox itself."""
 
-    entity_description: ConnectBoxGatewayBinarySensorDescription
-
-    def __init__(self, coordinator, description) -> None:
-        super().__init__(coordinator)
-        self.entity_description = description
-        gateway_uuid = coordinator.entry.data[CONF_GATEWAY_UUID]
-        self._attr_unique_id = f"{gateway_uuid}_{description.key}"
+    entity_description: GatewayIndicatorDescription
 
     @property
     def is_on(self) -> bool | None:
         """Return the reported state."""
-        snapshot = self.coordinator.data
-        return self.entity_description.value_fn(snapshot) if snapshot else None
+        return self.entity_description.value_fn(self.snapshot)
 
     @property
     def available(self) -> bool:
-        """Report unavailable while the gateway does not report the value."""
+        """Return whether the ConnectBox reports the state."""
         return super().available and self.is_on is not None

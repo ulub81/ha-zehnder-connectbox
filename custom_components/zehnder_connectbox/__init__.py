@@ -2,66 +2,34 @@
 
 from __future__ import annotations
 
-from uuid import UUID
-
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_HOST, Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 
-from .client import ConnectBoxClient
-from .const import (
-    CONF_APP_UUID,
-    CONF_CERTIFICATE_SHA256,
-    CONF_GATEWAY_UUID,
-    DOMAIN,
+from .const import DOMAIN
+from .coordinator import (
+    ConnectBoxConfigEntry,
+    ConnectBoxCoordinator,
+    async_remove_stored_data,
 )
-from .coordinator import ZehnderConnectBoxCoordinator
+from .services import async_setup_services
 
 PLATFORMS = (
+    Platform.BINARY_SENSOR,
     Platform.BUTTON,
     Platform.DATETIME,
     Platform.FAN,
     Platform.NUMBER,
     Platform.SELECT,
-    Platform.SWITCH,
     Platform.SENSOR,
-    Platform.BINARY_SENSOR,
+    Platform.SWITCH,
     Platform.TEXT,
     Platform.UPDATE,
 )
-
-type ZehnderConnectBoxConfigEntry = ConfigEntry[ZehnderConnectBoxCoordinator]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-
-
-async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the schedule services."""
-    from .services import async_setup_services
-
-    async_setup_services(hass)
-    return True
-
-
-async def async_setup_entry(
-    hass: HomeAssistant, entry: ZehnderConnectBoxConfigEntry
-) -> bool:
-    """Set up one paired ConnectBox."""
-    client = ConnectBoxClient(
-        entry.data[CONF_HOST],
-        UUID(entry.data[CONF_GATEWAY_UUID]),
-        UUID(entry.data[CONF_APP_UUID]),
-        entry.data[CONF_CERTIFICATE_SHA256],
-    )
-    coordinator = ZehnderConnectBoxCoordinator(hass, entry, client)
-    await coordinator.async_config_entry_first_refresh()
-    entry.runtime_data = coordinator
-    _remove_stale_entities(hass, entry)
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    return True
-
 
 # Entities of earlier test builds, by platform and unique-ID suffix: the
 # switches that read a unit's app properties for the diagnostics, and the
@@ -72,27 +40,63 @@ STALE_ENTITIES = (
 )
 
 
-def _remove_stale_entities(
-    hass: HomeAssistant, entry: ZehnderConnectBoxConfigEntry
-) -> None:
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the services that edit the schedules."""
+    async_setup_services(hass)
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConnectBoxConfigEntry) -> bool:
+    """Set up one paired ConnectBox."""
+    coordinator = ConnectBoxCoordinator(hass, entry)
+    await coordinator.async_config_entry_first_refresh()
+    entry.runtime_data = coordinator
+    _remove_stale_entities(hass, entry)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    coordinator.async_start()
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConnectBoxConfigEntry) -> bool:
+    """Unload an entry; its coordinator then ends the connection."""
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConnectBoxConfigEntry) -> None:
+    """Forget what was remembered for a removed ConnectBox."""
+    await async_remove_stored_data(hass, entry.entry_id)
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: ConnectBoxConfigEntry, device: dr.DeviceEntry
+) -> bool:
+    """Allow to delete a unit that is no longer attached to the ConnectBox."""
+    coordinator: ConnectBoxCoordinator | None = getattr(entry, "runtime_data", None)
+    if coordinator is None:
+        return False  # it is not known what is attached
+    identifiers = {
+        identifier for domain, identifier in device.identifiers if domain == DOMAIN
+    }
+    attached = {
+        coordinator.gateway_uuid,
+        *(
+            coordinator.unit_identifier(unit.device.device_id)
+            for unit in coordinator.data.units
+        ),
+    }
+    if identifiers & attached:
+        return False
+    coordinator.deletions.update(identifiers)
+    return True
+
+
+@callback
+def _remove_stale_entities(hass: HomeAssistant, entry: ConnectBoxConfigEntry) -> None:
     """Remove registry entries that no entity provides any more."""
     registry = er.async_get(hass)
-    gateway_uuid = entry.data[CONF_GATEWAY_UUID]
     for item in er.async_entries_for_config_entry(registry, entry.entry_id):
-        for platform, suffix in STALE_ENTITIES:
-            if (
-                item.domain == platform
-                and item.unique_id.startswith(gateway_uuid)
-                and item.unique_id.endswith(suffix)
-            ):
-                registry.async_remove(item.entity_id)
-
-
-async def async_unload_entry(
-    hass: HomeAssistant, entry: ZehnderConnectBoxConfigEntry
-) -> bool:
-    """Unload an entry and close its local connection."""
-    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    if unloaded:
-        await entry.runtime_data.async_close()
-    return unloaded
+        if any(
+            item.domain == platform and item.unique_id.endswith(suffix)
+            for platform, suffix in STALE_ENTITIES
+        ):
+            registry.async_remove(item.entity_id)

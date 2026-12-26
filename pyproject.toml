@@ -1,5 +1,49 @@
 [tool.pytest.ini_options]
-# The Home Assistant test harness (pytest-homeassistant-custom-component)
-# needs its asynchronous fixtures run automatically.
 asyncio_mode = "auto"
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint]
+select = [
+  "ASYNC",
+  "B",
+  "BLE",
+  "C4",
+  "E",
+  "F",
+  "I",
+  "PERF",
+  "PIE",
+  "PL",
+  "PT",
+  "RET",
+  "RUF",
+  "SIM",
+  "UP",
+  "W",
+]
+ignore = [
+  "ASYNC109",  # a timeout is part of what a request of this protocol needs
+  "PLR0911",
+  "PLR0912",
+  "PLR0913",
+  "PLR0915",
+  "PLR2004",  # field numbers of the protocol
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ASYNC110", "PLR0917", "PLC0415", "PT011"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+ignore_missing_imports = true
+follow_imports = "silent"
+exclude = ["^tests/"]
+
+[[tool.mypy.overrides]]
+# Home Assistant replaces it with a compatible module of its own.
+module = "voluptuous.*"
+follow_imports = "skip"

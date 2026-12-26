@@ -1,37 +1,23 @@
 """Constants for the Zehnder ConnectBox integration."""
 
 from datetime import timedelta
+from typing import Final
 
-DOMAIN = "zehnder_connectbox"
+DOMAIN: Final = "zehnder_connectbox"
+DEFAULT_NAME: Final = "Zehnder ConnectBox"
+MANUFACTURER: Final = "Zehnder"
 
-CONF_APP_ID = "app_id"
-CONF_APP_UUID = "app_uuid"
-CONF_CERTIFICATE_SHA256 = "certificate_sha256"
-CONF_GATEWAY_UUID = "gateway_uuid"
-CONF_REMOTE_UUID = "remote_uuid"
+CONF_APP_ID: Final = "app_id"
+CONF_APP_UUID: Final = "app_uuid"
+CONF_CERTIFICATE_SHA256: Final = "certificate_sha256"
+CONF_GATEWAY_UUID: Final = "gateway_uuid"
+CONF_REMOTE_UUID: Final = "remote_uuid"
 
-DEFAULT_NAME = "Zehnder ConnectBox"
-DEFAULT_PORT = 36643
-DISCOVERY_TIMEOUT = 3.0
-PAIRING_TIMEOUT = 120.0
-POLL_INTERVAL = timedelta(seconds=10)
-# Each value is requested by radio. With a refresh every minute, the radio duty
-# cycle of a ConnectBox with four answering units rose to about 60 %.
-PROPERTY_REFRESH_INTERVAL = 2 * 60.0
-FILTER_PROPERTY_REFRESH_INTERVAL = 15 * 60.0
+# Option: minutes between two requests for the live values of a unit.
+CONF_TELEMETRY_INTERVAL: Final = "telemetry_interval"
+DEFAULT_TELEMETRY_INTERVAL: Final = 2
+MAXIMUM_TELEMETRY_INTERVAL: Final = 30
 
-SUPPORTED_PRODUCT_TYPE = 30
-PRODUCT_VARIANT_COMFOSPOT_50 = 1
-PRODUCT_VARIANT_COMFOAIR_70 = 2
-SUPPORTED_VARIANTS = {
-    PRODUCT_VARIANT_COMFOSPOT_50,
-    PRODUCT_VARIANT_COMFOAIR_70,
-}
-
-# Room ventilation values 0-4 are verified fan levels. The unit's control panel
-# places sensor-controlled operation ("Lüfterstufe AUTO") directly after level
-# 4, and the official app offers it per room and situation in place of a fan
-# level. Six ComfoSpot 50 units set to Auto in the app reported this value for
-# the active situation, and writing it selects Auto on the unit.
-VENTILATION_LEVELS = (0, 1, 2, 3, 4)
-SENSOR_MODE_LEVEL = 5
+PAIRING_TIMEOUT: Final = 120.0
+# The state is stored on the ConnectBox; reading it does not use the radio.
+POLL_INTERVAL: Final = timedelta(seconds=10)

@@ -1,36 +1,53 @@
-"""Config flow for Zehnder ConnectBox."""
+"""Discovery, pairing and options of a ConnectBox."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
-from functools import partial
 from typing import Any
 from uuid import UUID
 
 import voluptuous as vol
 from homeassistant.components import network
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigFlow, ConfigFlowResult
-from homeassistant.const import CONF_HOST
+from homeassistant.config_entries import (
+    SOURCE_REAUTH,
+    ConfigEntryState,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
+from homeassistant.const import CONF_HOST, UnitOfTime
+from homeassistant.core import callback
+from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+)
 
-from .client import PAIRING_NICKNAME, ConnectBoxClient, PairingError
+from .api.discovery import discover_gateways
+from .api.errors import PairingError, ProtocolError, TransportError
+from .api.models import DiscoveredGateway, PairingData
+from .api.pairing import PAIRING_NICKNAME, check_gateway_identity, pair
 from .const import (
     CONF_APP_ID,
     CONF_APP_UUID,
     CONF_CERTIFICATE_SHA256,
     CONF_GATEWAY_UUID,
     CONF_REMOTE_UUID,
+    CONF_TELEMETRY_INTERVAL,
     DEFAULT_NAME,
+    DEFAULT_TELEMETRY_INTERVAL,
     DOMAIN,
+    MAXIMUM_TELEMETRY_INTERVAL,
     PAIRING_TIMEOUT,
 )
-from .discovery import discover_gateways
-from .models import DiscoveredGateway, PairingData
-from .protocol import ProtocolError
-from .transport import TransportError
+from .coordinator import ConnectBoxConfigEntry
 
 CONF_DISCOVERED_GATEWAY = "discovered_gateway"
 CONF_PAIRING_NAME = "pairing_name"
+PAIRING_NAME_MAX_BYTES = 32
+
+HOST_SCHEMA = vol.Schema({vol.Required(CONF_HOST): str})
 
 
 class ZehnderConnectBoxConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -44,22 +61,24 @@ class ZehnderConnectBoxConfigFlow(ConfigFlow, domain=DOMAIN):
         self._pair_task: asyncio.Task[PairingData] | None = None
         self._pairing_name = PAIRING_NICKNAME
 
-    async def async_step_user(self, user_input: dict | None = None) -> ConfigFlowResult:
-        """Search the local network when the integration is added."""
-        broadcast_addresses = await network.async_get_ipv4_broadcast_addresses(
-            self.hass
-        )
-        targets = [str(address) for address in broadcast_addresses]
-        if not targets:
-            targets = ["255.255.255.255"]
-        discovered = await self.hass.async_add_executor_job(discover_gateways, targets)
-        self._update_known_hosts(discovered)
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConnectBoxConfigEntry) -> OptionsFlow:
+        """Return the flow for the options."""
+        return OptionsFlow()
 
-        configured = {
-            entry.unique_id
-            for entry in self.hass.config_entries.async_entries(DOMAIN)
-            if entry.unique_id is not None
-        }
+    # --- finding a ConnectBox -----------------------------------------------
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Search the local network when the integration is added."""
+        targets = await network.async_get_ipv4_broadcast_addresses(self.hass)
+        discovered = await discover_gateways(
+            [str(address) for address in targets] or ["255.255.255.255"]
+        )
+        self._update_known_hosts(discovered)
+        configured = self._async_current_ids()
         self._gateways = {
             str(gateway_uuid): gateway
             for gateway_uuid, gateway in discovered.items()
@@ -67,7 +86,7 @@ class ZehnderConnectBoxConfigFlow(ConfigFlow, domain=DOMAIN):
         }
         if not self._gateways:
             return self.async_show_menu(
-                step_id="user", menu_options=("retry", "manual")
+                step_id="user", menu_options=["retry", "manual"]
             )
         if len(self._gateways) == 1:
             self._selected = next(iter(self._gateways.values()))
@@ -75,21 +94,20 @@ class ZehnderConnectBoxConfigFlow(ConfigFlow, domain=DOMAIN):
         return await self.async_step_select()
 
     async def async_step_retry(
-        self, user_input: dict | None = None
+        self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Repeat the bounded local discovery scan."""
+        """Search again."""
         return await self.async_step_user()
 
     async def async_step_select(
-        self, user_input: dict | None = None
+        self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Select one gateway when several were discovered."""
+        """Select one gateway when several were found."""
         if user_input is not None:
             self._selected = self._gateways[user_input[CONF_DISCOVERED_GATEWAY]]
             return await self.async_step_confirm()
-
         choices = {
-            gateway_uuid: _gateway_label(gateway)
+            gateway_uuid: f"{gateway.name or DEFAULT_NAME} ({gateway.host})"
             for gateway_uuid, gateway in self._gateways.items()
         }
         return self.async_show_form(
@@ -100,44 +118,59 @@ class ZehnderConnectBoxConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_manual(
-        self, user_input: dict | None = None
+        self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Validate a manually supplied host using a local identity query."""
+        """Ask a single address for its identity."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            host = user_input[CONF_HOST].strip()
-            discovered = await self.hass.async_add_executor_job(
-                discover_gateways, [host]
+            discovered = await discover_gateways(
+                [user_input[CONF_HOST].strip()], first=True
             )
-            if not discovered:
-                errors["base"] = "cannot_connect"
-            else:
+            if discovered:
                 self._selected = next(iter(discovered.values()))
                 return await self.async_step_confirm()
+            errors["base"] = "cannot_connect"
         return self.async_show_form(
             step_id="manual",
-            data_schema=vol.Schema({vol.Required(CONF_HOST): str}),
+            data_schema=self.add_suggested_values_to_schema(HOST_SCHEMA, user_input),
             errors=errors,
         )
 
+    @callback
+    def _update_known_hosts(self, discovered: dict[UUID, DiscoveredGateway]) -> None:
+        """Use the new address of a configured gateway that moved."""
+        for entry in self._async_current_entries():
+            gateway = next(
+                (
+                    item
+                    for uuid, item in discovered.items()
+                    if str(uuid) == entry.unique_id
+                ),
+                None,
+            )
+            if gateway is None or entry.data[CONF_HOST] == gateway.host:
+                continue
+            self.hass.config_entries.async_update_entry(
+                entry, data={**entry.data, CONF_HOST: gateway.host}
+            )
+            if entry.state in (ConfigEntryState.LOADED, ConfigEntryState.SETUP_RETRY):
+                self.hass.config_entries.async_schedule_reload(entry.entry_id)
+
+    # --- pairing ------------------------------------------------------------
+
     async def async_step_confirm(
-        self, user_input: dict | None = None
+        self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Confirm the selected gateway before starting physical pairing."""
+        """Confirm the gateway and a name before physical pairing starts."""
         if self._selected is None:
             return self.async_abort(reason="discovery_failed")
         await self.async_set_unique_id(str(self._selected.gateway_uuid))
         self._abort_if_unique_id_configured(updates={CONF_HOST: self._selected.host})
         errors: dict[str, str] = {}
         if user_input is not None:
-            try:
-                self._pairing_name = _validate_pairing_name(
-                    user_input.get(CONF_PAIRING_NAME, PAIRING_NICKNAME)
-                )
-            except ValueError:
-                errors[CONF_PAIRING_NAME] = "invalid_pairing_name"
-            else:
+            if self._take_pairing_name(user_input):
                 return await self.async_step_pair()
+            errors[CONF_PAIRING_NAME] = "invalid_pairing_name"
         return self.async_show_form(
             step_id="confirm",
             data_schema=vol.Schema(
@@ -150,13 +183,29 @@ class ZehnderConnectBoxConfigFlow(ConfigFlow, domain=DOMAIN):
             },
         )
 
-    async def async_step_pair(self, user_input: dict | None = None) -> ConfigFlowResult:
-        """Run physical pairing as a Home Assistant progress step."""
+    def _take_pairing_name(self, user_input: dict[str, Any]) -> bool:
+        """Take over the name shown on the ConnectBox, if it is a valid one."""
+        name = user_input.get(CONF_PAIRING_NAME, PAIRING_NICKNAME).strip()
+        if not 1 <= len(name.encode()) <= PAIRING_NAME_MAX_BYTES:
+            return False
+        self._pairing_name = name
+        return True
+
+    async def async_step_pair(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Wait until the button on the ConnectBox is pressed."""
         if self._selected is None:
             return self.async_abort(reason="discovery_failed")
         if self._pair_task is None:
             self._pair_task = self.hass.async_create_task(
-                self._async_pair(), "Zehnder ConnectBox pairing"
+                pair(
+                    self._selected.host,
+                    self._selected.gateway_uuid,
+                    timeout=PAIRING_TIMEOUT,
+                    nickname=self._pairing_name,
+                ),
+                "Zehnder ConnectBox pairing",
             )
         if not self._pair_task.done():
             return self.async_show_progress(
@@ -167,21 +216,21 @@ class ZehnderConnectBoxConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_progress_done(next_step_id="finish")
 
     async def async_step_finish(
-        self, user_input: dict | None = None
+        self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Create the config entry only after pairing completed."""
+        """Create or update the config entry after pairing completed."""
         if self._selected is None or self._pair_task is None:
             return self.async_abort(reason="pairing_failed")
         try:
             pairing = self._pair_task.result()
-        except (PairingError, TimeoutError):
+        except PairingError:
             self._pair_task = None
             return self.async_show_form(
                 step_id="pair_failed",
                 data_schema=vol.Schema({}),
                 errors={"base": "pairing_failed"},
             )
-        pairing_data = {
+        data = {
             CONF_HOST: self._selected.host,
             CONF_APP_UUID: str(pairing.app_uuid),
             CONF_REMOTE_UUID: str(pairing.remote_uuid),
@@ -192,48 +241,40 @@ class ZehnderConnectBoxConfigFlow(ConfigFlow, domain=DOMAIN):
             entry = self._get_reauth_entry()
             if str(self._selected.gateway_uuid) != entry.data[CONF_GATEWAY_UUID]:
                 return self.async_abort(reason="wrong_gateway")
-            return self.async_update_reload_and_abort(entry, data_updates=pairing_data)
+            return self.async_update_reload_and_abort(entry, data_updates=data)
         return self.async_create_entry(
             title=self._selected.name or DEFAULT_NAME,
-            data={
-                **pairing_data,
-                CONF_GATEWAY_UUID: str(self._selected.gateway_uuid),
-            },
+            data={**data, CONF_GATEWAY_UUID: str(self._selected.gateway_uuid)},
         )
 
     async def async_step_pair_failed(
-        self, user_input: dict | None = None
+        self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Let the user retry physical pairing without losing discovery."""
+        """Let the user try again without a new search."""
         if user_input is not None:
             return await self.async_step_pair()
         return self.async_show_form(step_id="pair_failed", data_schema=vol.Schema({}))
 
+    # --- a ConnectBox that is already set up --------------------------------
+
     async def async_step_reconfigure(
-        self, user_input: dict | None = None
+        self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Update a gateway address without replacing its paired identity."""
+        """Change the address of a gateway and keep its pairing."""
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
             host = user_input[CONF_HOST].strip()
-            discovered = await self.hass.async_add_executor_job(
-                discover_gateways, [host]
-            )
-            expected_uuid = entry.data[CONF_GATEWAY_UUID]
-            if not discovered:
-                errors["base"] = "cannot_connect"
-            elif expected_uuid not in {str(item) for item in discovered}:
-                errors["base"] = "wrong_gateway"
-            else:
+            error = await self._async_check_host(host, entry.data[CONF_GATEWAY_UUID])
+            if error is None:
                 return self.async_update_reload_and_abort(
-                    entry,
-                    data_updates={CONF_HOST: host},
+                    entry, data_updates={CONF_HOST: host}
                 )
+            errors["base"] = error
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=vol.Schema(
-                {vol.Required(CONF_HOST, default=entry.data[CONF_HOST]): str}
+            data_schema=self.add_suggested_values_to_schema(
+                HOST_SCHEMA, user_input or {CONF_HOST: entry.data[CONF_HOST]}
             ),
             errors=errors,
         )
@@ -241,58 +282,28 @@ class ZehnderConnectBoxConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]
     ) -> ConfigFlowResult:
-        """Require deliberate confirmation before replacing the trusted identity."""
+        """Require confirmation before the trusted identity is replaced."""
         return await self.async_step_reauth_confirm()
 
     async def async_step_reauth_confirm(
-        self, user_input: dict | None = None
+        self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Discover the same gateway, then reuse physical pairing."""
+        """Check that it is the same gateway, then pair with it again."""
         entry = self._get_reauth_entry()
+        gateway_uuid: str = entry.data[CONF_GATEWAY_UUID]
+        host: str = entry.data[CONF_HOST]
         errors: dict[str, str] = {}
-        host = entry.data[CONF_HOST]
         if user_input is not None:
             host = user_input[CONF_HOST].strip()
-            try:
-                self._pairing_name = _validate_pairing_name(
-                    user_input.get(CONF_PAIRING_NAME, PAIRING_NICKNAME)
-                )
-            except ValueError:
+            if not self._take_pairing_name(user_input):
                 errors[CONF_PAIRING_NAME] = "invalid_pairing_name"
+            elif error := await self._async_check_host(host, gateway_uuid):
+                errors["base"] = error
             else:
-                discovered = await self.hass.async_add_executor_job(
-                    discover_gateways, [host]
-                )
-                expected_uuid = entry.data[CONF_GATEWAY_UUID]
-                selected = next(
-                    (
-                        item
-                        for uuid, item in discovered.items()
-                        if str(uuid) == expected_uuid
-                        and str(item.gateway_uuid) == expected_uuid
-                    ),
-                    None,
-                )
-                if not discovered:
-                    try:
-                        await self.hass.async_add_executor_job(
-                            ConnectBoxClient.check_gateway_identity,
-                            host,
-                            UUID(expected_uuid),
-                        )
-                    except TransportError:
-                        errors["base"] = "cannot_connect"
-                    except ProtocolError:
-                        errors["base"] = "cannot_verify_gateway"
-                    else:
-                        selected = DiscoveredGateway(host, UUID(expected_uuid))
-                elif selected is None:
-                    errors["base"] = "wrong_gateway"
-                if selected is not None:
-                    self._selected = selected
-                    await self.async_set_unique_id(expected_uuid)
-                    self._abort_if_unique_id_mismatch(reason="wrong_gateway")
-                    return await self.async_step_pair()
+                self._selected = DiscoveredGateway(host, UUID(gateway_uuid))
+                await self.async_set_unique_id(gateway_uuid)
+                self._abort_if_unique_id_mismatch(reason="wrong_gateway")
+                return await self.async_step_pair()
         return self.async_show_form(
             step_id="reauth_confirm",
             data_schema=vol.Schema(
@@ -304,42 +315,55 @@ class ZehnderConnectBoxConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def _async_pair(self) -> PairingData:
-        assert self._selected is not None
-        return await self.hass.async_add_executor_job(
-            partial(
-                ConnectBoxClient.pair,
-                self._selected.host,
-                self._selected.gateway_uuid,
-                timeout=PAIRING_TIMEOUT,
-                nickname=self._pairing_name,
+    @staticmethod
+    async def _async_check_host(host: str, gateway_uuid: str) -> str | None:
+        """Return why an address is not that of the expected gateway.
+
+        Without an answer to the discovery, which other networks may block,
+        the gateway identifies itself on a TLS connection.
+        """
+        expected = UUID(gateway_uuid)
+        discovered = await discover_gateways([host], first=True)
+        if discovered:
+            return None if expected in discovered else "wrong_gateway"
+        try:
+            await check_gateway_identity(host, expected)
+        except TransportError:
+            return "cannot_connect"
+        except ProtocolError:
+            return "cannot_verify_gateway"
+        return None
+
+
+class OptionsFlow(OptionsFlowWithReload):
+    """Set how often the units are asked for their values."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show and save the options."""
+        if user_input is not None:
+            return self.async_create_entry(
+                data={CONF_TELEMETRY_INTERVAL: int(user_input[CONF_TELEMETRY_INTERVAL])}
             )
+        interval = self.config_entry.options.get(
+            CONF_TELEMETRY_INTERVAL, DEFAULT_TELEMETRY_INTERVAL
         )
-
-    def _update_known_hosts(self, discovered) -> None:
-        """Refresh the stored address when a configured gateway moved."""
-        entries = {
-            entry.unique_id: entry
-            for entry in self.hass.config_entries.async_entries(DOMAIN)
-        }
-        for gateway_uuid, gateway in discovered.items():
-            entry = entries.get(str(gateway_uuid))
-            if entry is not None and entry.data.get(CONF_HOST) != gateway.host:
-                self.hass.config_entries.async_update_entry(
-                    entry, data={**entry.data, CONF_HOST: gateway.host}
-                )
-
-
-def _gateway_label(gateway: DiscoveredGateway) -> str:
-    name = gateway.name or DEFAULT_NAME
-    return f"{name} ({gateway.host})"
-
-
-def _validate_pairing_name(value: str) -> str:
-    if not isinstance(value, str):
-        # The form shows any ValueError as an invalid name.
-        raise ValueError("pairing name must be text")  # noqa: TRY004
-    name = value.strip()
-    if not 1 <= len(name.encode("utf-8")) <= 32:
-        raise ValueError("pairing name must contain 1 to 32 UTF-8 bytes")
-    return name
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_TELEMETRY_INTERVAL, default=interval
+                    ): NumberSelector(
+                        NumberSelectorConfig(
+                            min=1,
+                            max=MAXIMUM_TELEMETRY_INTERVAL,
+                            step=1,
+                            unit_of_measurement=UnitOfTime.MINUTES,
+                            mode=NumberSelectorMode.BOX,
+                        )
+                    )
+                }
+            ),
+        )

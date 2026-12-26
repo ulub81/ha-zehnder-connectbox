@@ -71,15 +71,16 @@ with sanitized integration diagnostics.
 - The functions of the official app's pages: schedules, absence planner,
   boost, summer ventilation, room and unit settings, history, system settings
   and firmware update
-- Local polling, automatic reconnect, and privacy-preserving diagnostics
+- Changes made in the official app show within a second or so
+- Short interruptions of the connection are bridged, and a ConnectBox that got
+  another address is found again
+- Privacy-preserving diagnostics
 - Multiple ConnectBoxes as separate Home Assistant config entries
 
-The integration reads gateway state every 10 seconds, fan speeds, temperatures,
-and fault values every two minutes, and filter counters every 15 minutes. If a
-device value is not yet available, it is checked again during the next
-scheduled refresh. A unit that does not answer is read last and, after repeated
-failures, only every 15 minutes, so the other units stay up to date; the Home
-Assistant log names the unit and the reason.
+The integration reads the state stored on the ConnectBox every 10 seconds: the
+operating mode, the situation, the levels, humidity, CO2 and active faults. Fan
+speeds and temperatures are requested from the units by radio, every two
+minutes by default; see [Radio traffic and missing values](#radio-traffic-and-missing-values).
 
 The official Zehnder app is still used to commission the system and link
 ventilation units to the ConnectBox. It does not need to remain open for this
@@ -133,7 +134,7 @@ ConnectBox reports the matching data.
 | Absence start / Absence end | Date and time | Period of the absence planner; while the planner is off, the period is kept until it is switched on |
 | Absence running | Binary sensor | On while the absence period runs |
 | History | Sensor | Latest entry of the app's history; all returned entries are attributes |
-| Radio duty cycle | Diagnostic sensor | Duty cycle the ConnectBox logs in its history, as logged |
+| Radio duty cycle | Diagnostic sensor | Share of the time the ConnectBox transmits, as it logs it in its history |
 | System name | Configuration text | Name of the system, as on the app's system name and language page |
 | System language | Configuration select | German, English, French or Dutch |
 | Internet access | Configuration switch | Whether the official app may reach the ConnectBox over the internet; this integration always connects locally |
@@ -192,6 +193,7 @@ notifications and the service partner access stay in the official app.
 | Incoming air temperature | Sensor | Temperature of incoming outdoor air |
 | Humidity | Sensor | Relative humidity reported by the sensor board on ComfoSpot 50 and ComfoAir 70 |
 | CO2 | Sensor | CO2 concentration reported by the sensor board in ppm, a CO2 equivalent on units with a VOC board (see [Sensor boards](#sensor-boards)); on ComfoSpot 50 and ComfoAir 70 units that report it |
+| Reports values | Diagnostic binary sensor | Whether the unit answers requests for its values; the ones it does not report are listed as an attribute |
 | Extract air temperature sensor | Diagnostic binary sensor | Whether the extract-air temperature sensor is available |
 | Incoming air temperature sensor | Diagnostic binary sensor | Whether the incoming-air temperature sensor is available |
 | Humidity sensor | Diagnostic binary sensor | Whether the humidity sensor is available |
@@ -208,7 +210,7 @@ notifications and the service partner access stay in the official app.
 | Level at home, asleep, away, frost protection | Configuration select | Configured level of the unit's room for each situation of the official app |
 | Temporary change until | Sensor | End of a temporary change, such as a level changed on the unit's control panel; unknown while none is active |
 | Boost until | Sensor | End of a running boost; unknown while none is running |
-| Summer ventilation role | Configuration select and diagnostic sensor | Whether the unit supplies, exhausts, or supplies and exhausts air during the summer ventilation, as on the unit's page in the app; created when a ComfoSpot 50 reports it |
+| Summer ventilation role | Configuration select and diagnostic sensor | Whether the unit supplies, exhausts, or supplies and exhausts air during the summer ventilation, as on the unit's page in the app; created when a ComfoSpot 50 reports it. The sensor is disabled by default |
 | Fan status | Sensor | What the unit does right now (central off, standby, level 1–4, sensor mode, boost, summer ventilation), with level, situation, fan speeds, end times and fault codes as attributes |
 | Boost | Switch | Starts a boost of the unit's room for its duration or ends it early, like the app's Boost button; a boost started in the app is shown |
 | Boost duration | Configuration number | Duration of the room's boost, 15–120 minutes in steps of 15 |
@@ -221,7 +223,10 @@ notifications and the service partner access stay in the official app.
 The ventilation fan entity provides Home Assistant's standard power and speed
 controls. Levels 1–4 can be selected directly as named presets or set as
 25–100% fan speed. It shows the level the unit currently runs at, including a
-level changed on the unit's own control panel.
+level changed on the unit's own control panel. Turning the fan on without a
+speed leaves standby and keeps the level, or returns to the last one if the
+unit itself was off. Turning it off puts only this unit into standby where the
+unit supports it, otherwise the whole system.
 
 Without an optional sensor board, the available presets are Level 1 through
 Level 4:
@@ -318,11 +323,49 @@ data:
   preset_mode: auto
 ```
 
+### Radio traffic and missing values
+
+The ConnectBox may transmit only for a limited share of the time. The **Radio
+duty cycle** sensor shows how much of it is used. Every value requested from a
+unit adds to it, so the integration asks for as little as possible:
+
+| Values | Requested |
+| --- | --- |
+| Levels, humidity, CO2, active faults, signal strength | Never; the units report them on their own |
+| Fan speeds, temperatures, supply-only operation | Every two minutes |
+| Filter counters, settings, sensor states, error log | Every hour |
+| Fan speeds, supply-only operation | Also 20 seconds after a level, a boost or the operating mode changed |
+
+The interval of two minutes can be set to 1–30 minutes under **Settings →
+Devices & services → Zehnder ConnectBox → Configure**.
+
+A unit may not provide every value. A refused value is left out and requested
+again after growing pauses of up to six hours, while the others stay up to
+date. The unit's **Reports values** indicator lists the missing ones. It turns
+off when a unit answers none of the requests; the unit is then asked less often
+until it does, and the Home Assistant log names it with the reason.
+
+The ConnectBox keeps reporting the last value it received from a unit, for days
+if need be. A fan speed or temperature is therefore shown as unavailable when
+it was not confirmed for 15 minutes, or for three intervals if that is longer.
+
+### Restarts and outages
+
+- The setup does not wait for the units. Their values follow within seconds.
+- An interruption of up to one minute is bridged with the last state, so
+  automations do not trip over it. A command waits up to 20 seconds for the
+  connection. After a minute the entities are unavailable.
+- A ConnectBox that got another address is found again in the local network.
+  Where discovery is blocked, change the address with **Reconfigure** in the
+  menu of the integration entry; the pairing is kept.
+- The last operating mode besides standby and the last levels are remembered
+  over a restart of Home Assistant, so **Central ventilation** returns to them.
+
 ## Requirements
 
 Before installing this integration:
 
-1. Home Assistant 2025.3 or newer.
+1. Home Assistant 2025.8 or newer.
 1. The ventilation unit must have a compatible wireless module installed.
 2. A Zehnder ConnectBox CU-RF-ZMA must be connected to the same local network
    as Home Assistant.
@@ -403,6 +446,8 @@ execute the reset without that dashboard confirmation.
   or control.
 - If discovery fails but routing is available, use manual setup with the
   ConnectBox IP address.
+- If values of a unit are missing, look at its **Reports values** indicator
+  and at the radio duty cycle.
 - The gateway certificate is trusted during deliberate physical pairing and
   pinned for later connections. A certificate change is treated as a security
   error rather than being accepted silently. Home Assistant asks you to pair
@@ -415,8 +460,10 @@ execute the reset without that dashboard confirmation.
   and automation traces. Connection failures and changes not confirmed by the
   gateway have separate messages; check the actual device state before retrying.
 - Download diagnostics from the integration entry before opening an issue.
-  Diagnostics omit host addresses, names, serial numbers, UUIDs, certificate
-  fingerprints, pairing material, and raw protocol frames.
+  They show how reliable and how fast the connection is, how much radio traffic
+  the integration causes, and which values each unit answers. They omit host
+  addresses, names, serial numbers, UUIDs, certificate fingerprints, pairing
+  material, and raw protocol frames.
 
 For defects, questions, ideas, and device feedback, use
 [GitHub Issues](https://github.com/andyblenk/ha-zehnder-connectbox/issues).
@@ -436,12 +483,35 @@ version published in a GitHub release. Pre-1.0 releases may still change as
 additional hardware feedback is incorporated.
 
 See the [changelog](CHANGELOG.md) for release details and upgrade notes.
-Version 0.4.0 adds the remaining functions of the official app for ComfoSpot
-50 systems: boost, unit and room settings, schedules, absence planner, presence
-while the schedule runs, history, system settings and the firmware update.
-Supply-only operation is still switched at the unit itself. Version 0.4.1 keeps
-the values of the other units up to date when a unit does not answer, and
-version 0.4.2 halves the radio traffic this takes.
+Version 0.4.0 added the remaining functions of the official app for ComfoSpot
+50 systems. Version 0.5.0 is a rework of the integration from the ground up: it
+starts faster, bridges short outages, reads the values of units that refuse
+some of them, and causes much less radio traffic. Entities and their IDs stay
+the same.
+
+## Development
+
+The package `api` holds the client for the ConnectBox and does not depend on
+Home Assistant:
+
+| Module | Purpose |
+| --- | --- |
+| `transport`, `connection` | The TLS connection, requests in order of urgency, reconnecting |
+| `protocol`, `protobuf`, `models` | Messages of the ConnectBox and the data they carry |
+| `profiles` | What was verified for each unit model |
+| `telemetry` | Which value is requested from which unit by radio, and when |
+| `reader`, `client` | The state of the system and the commands that change it |
+| `discovery`, `pairing`, `firmware` | Finding, pairing and updating a ConnectBox |
+
+The modules next to it connect the client to Home Assistant; everything goes
+through the coordinator. The tests run against a simulated ConnectBox:
+
+```sh
+pip install -r requirements_test.txt
+pytest
+ruff check . && ruff format --check .
+mypy custom_components/zehnder_connectbox
+```
 
 ## License and acknowledgements
 

@@ -4,7 +4,9 @@
       "already_configured": "Diese ConnectBox ist bereits konfiguriert.",
       "discovery_failed": "Die ausgewählte ConnectBox ist nicht mehr erreichbar.",
       "pairing_failed": "Die Kopplung mit der ConnectBox konnte nicht abgeschlossen werden.",
-      "wrong_gateway": "Diese ConnectBox gehört nicht zum vorhandenen Integrationseintrag."
+      "wrong_gateway": "Diese ConnectBox gehört nicht zum vorhandenen Integrationseintrag.",
+      "reauth_successful": "Die ConnectBox wurde erneut gekoppelt.",
+      "reconfigure_successful": "Die Adresse der ConnectBox wurde geändert."
     },
     "error": {
       "cannot_connect": "Unter dieser Adresse hat keine ConnectBox geantwortet.",
@@ -72,6 +74,20 @@
       }
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Messwerte",
+        "description": "Drehzahlen und Temperaturen holt die ConnectBox per Funk von den Lüftungsgeräten. Lüfterstufe, Luftfeuchtigkeit, CO₂ und Störungen sind nicht betroffen, denn sie melden die Geräte von selbst.",
+        "data": {
+          "telemetry_interval": "Abstand"
+        },
+        "data_description": {
+          "telemetry_interval": "Ein kürzerer Abstand braucht mehr von der begrenzten Funkzeit, siehe Sensor Funk-Auslastung."
+        }
+      }
+    }
+  },
   "entity": {
     "button": {
       "reset_filter_timer": {
@@ -127,6 +143,18 @@
       },
       "absence_active": {
         "name": "Abwesenheit läuft"
+      },
+      "responding": {
+        "name": "Liefert Messwerte",
+        "state": {
+          "off": "Nein",
+          "on": "Ja"
+        },
+        "state_attributes": {
+          "missing_values": {
+            "name": "Fehlende Werte"
+          }
+        }
       }
     },
     "fan": {
@@ -665,6 +693,9 @@
     },
     "firmware_invalid": {
       "message": "Das Firmware-Paket wurde geändert oder ist nicht mehr gültig. Kopiere es erneut aus der offiziellen App."
+    },
+    "update_failed": {
+      "message": "Die ConnectBox ist nicht erreichbar: {error}"
     }
   },
   "services": {

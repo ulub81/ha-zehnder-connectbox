@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import IntEnum
 from uuid import UUID
+
+# Class, instance and property ID of a device-specific value.
+type ValueId = tuple[int, int, int]
 
 
 class RunMode(IntEnum):
@@ -183,6 +187,11 @@ class UpdateProgress:
     up_to_date_device_ids: tuple[int, ...]
     queued_device_ids: tuple[int, ...]
 
+    @property
+    def running(self) -> bool:
+        """Return whether any unit is being updated or waits for it."""
+        return bool(self.updating_device_id or self.queued_device_ids)
+
 
 @dataclass(frozen=True, slots=True)
 class RunState:
@@ -235,6 +244,11 @@ class RunState:
             return None
         return self.summer_ventilation_end > now
 
+    @property
+    def summer_ventilation_stopped(self) -> bool:
+        """Return whether the gateway reports neither the flag nor an end."""
+        return self.summer_ventilation is False and self.summer_ventilation_end is None
+
 
 @dataclass(frozen=True, slots=True)
 class SummerVentilationSettings:
@@ -242,6 +256,11 @@ class SummerVentilationSettings:
 
     enabled: bool
     duration_hours: int | None
+
+    @property
+    def duration_valid(self) -> bool:
+        """Return whether the duration is one the app offers."""
+        return self.duration_hours is not None and 1 <= self.duration_hours <= 24
 
 
 @dataclass(frozen=True, slots=True)
@@ -264,7 +283,7 @@ class PropertyKey:
     property_id: int
 
     @property
-    def value_identity(self) -> tuple[int, int, int]:
+    def value_id(self) -> ValueId:
         """Return the portion used to identify a value within a profile."""
         return self.class_id, self.instance_id, self.property_id
 
@@ -275,6 +294,15 @@ class PropertyValue:
 
     key: PropertyKey
     value: bytes | None
+
+
+@dataclass(frozen=True, slots=True)
+class DeviceKey:
+    """Identity of a unit that cannot cross device product profiles."""
+
+    device_id: int
+    product_type: int
+    product_variant: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -293,16 +321,31 @@ class AttachedDevice:
     filter_warning: bool | None
     filter_runtime: int | None
     filter_maximum: int | None
-    properties: tuple[PropertyValue, ...]
+    properties: Mapping[ValueId, PropertyValue] = field(default_factory=dict)
     sensor_readings: tuple[tuple[int, int], ...] = ()
     summer_ventilation_available: bool | None = None
+    responding: bool | None = None
+    """Whether the unit answers the requests for its values, if known."""
+    refused_values: tuple[ValueId, ...] = ()
+    """Values the gateway did not get from this unit when it was last asked."""
 
-    def property_bytes(self, identity: tuple[int, int, int]) -> bytes | None:
+    @property
+    def key(self) -> DeviceKey:
+        """Return the unit's identity."""
+        return DeviceKey(self.device_id, self.product_type, self.product_variant)
+
+    def property_bytes(self, value_id: ValueId) -> bytes | None:
         """Return a raw profile value by class, instance, and property ID."""
-        for prop in self.properties:
-            if prop.key.value_identity == identity:
-                return prop.value
-        return None
+        found = self.properties.get(value_id)
+        return found.value if found is not None else None
+
+    def reported_key(self, value_id: ValueId) -> PropertyKey | None:
+        """Return the full key under which the unit reported a usable value.
+
+        Values are written with the key the gateway reported them under.
+        """
+        found = self.properties.get(value_id)
+        return found.key if found is not None and found.value else None
 
     def reading(self, sensor_type: int) -> int | None:
         """Return the latest room-model reading of one sensor type."""
@@ -336,10 +379,15 @@ class Room:
 
     def level_for_mode(self, temperature_mode: int) -> int | None:
         """Return the configured level for the active temperature mode."""
+        level = self.configured_level(temperature_mode)
+        return level if level is not None else self.target_level
+
+    def configured_level(self, temperature_mode: int) -> int | None:
+        """Return the level set for one situation, without a fallback."""
         for value in self.ventilation:
             if value.temperature_mode == temperature_mode:
                 return value.level
-        return self.target_level
+        return None
 
     def current_level(self, temperature_mode: int) -> int | None:
         """Return the level the room's units currently run at.
@@ -354,8 +402,16 @@ class Room:
 
 
 @dataclass(frozen=True, slots=True)
+class Unit:
+    """A ventilation unit together with the room it is attached to."""
+
+    room: Room
+    device: AttachedDevice
+
+
+@dataclass(frozen=True, slots=True)
 class GatewaySnapshot:
-    """Complete coordinator state from one bounded refresh."""
+    """Everything known about one ConnectBox at a point in time."""
 
     version: VersionInfo
     run_state: RunState
@@ -368,10 +424,26 @@ class GatewaySnapshot:
     paired_apps: tuple[PairedApp, ...] | None = None
     update_progress: UpdateProgress | None = None
 
-    def find_device(self, device_id: int) -> tuple[Room, AttachedDevice] | None:
-        """Find a device together with its containing room."""
+    @property
+    def units(self) -> Iterator[Unit]:
+        """Return every attached unit with its room."""
         for room in self.rooms:
             for device in room.devices:
-                if device.device_id == device_id:
-                    return room, device
-        return None
+                yield Unit(room, device)
+
+    def unit(self, device_id: int) -> Unit | None:
+        """Find a unit together with its room."""
+        return next(
+            (unit for unit in self.units if unit.device.device_id == device_id), None
+        )
+
+    def next_change(self, now: float) -> float | None:
+        """Return when a running boost, interval or temporary change ends.
+
+        The gateway reports these ends as Unix time in advance, so the state
+        changes at that time without a new report.
+        """
+        ends = [self.run_state.summer_ventilation_end]
+        for room in self.rooms:
+            ends += (room.boost_until, room.temporary_until)
+        return min((end for end in ends if end is not None and end > now), default=None)

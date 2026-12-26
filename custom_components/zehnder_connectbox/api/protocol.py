@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import struct
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from enum import IntEnum
 from uuid import UUID
 
 from .const import SENSOR_MODE_LEVEL, VENTILATION_LEVELS
+from .errors import ProtocolError
 from .models import (
     ActionLogEntry,
     AttachedDevice,
@@ -22,22 +24,25 @@ from .models import (
     SiteInfo,
     SummerVentilationSettings,
     UpdateProgress,
+    ValueId,
     VentilationValue,
     VersionInfo,
     WeekPlan,
 )
 from .protobuf import (
-    Field,
+    Fields,
     ProtobufDecodeError,
     WireType,
     bytes_value,
     bytes_values,
     decode_fields,
-    decode_packed_uints,
     encode_bytes,
+    encode_field,
+    encode_fields,
     encode_string,
     encode_uint,
-    encode_varint,
+    repeated_uints,
+    text_value,
     uint_value,
     uint_values,
 )
@@ -62,16 +67,13 @@ ROOM_TEMPORARY_UNTIL = 61
 ROOM_VALUE_BOOST_UNTIL = 15
 
 
-class ProtocolError(ConnectionError):
-    """Raised for invalid or unexpected gateway data."""
-
-
-class IncompleteFrame(ProtocolError):
-    """Raised when more bytes are needed for a complete frame."""
-
-
 class OperationType(IntEnum):
-    """Operations used by this integration."""
+    """Operations used by this integration, numbered as in the official app.
+
+    A request is answered by the confirmation of the same name. The gateway
+    sends notifications to every connected client when another one changed
+    something; they answer no request.
+    """
 
     # Firmware package of the system, sent in blocks as the app does.
     UPGRADE_REQUEST = 16
@@ -114,6 +116,8 @@ class OperationType(IntEnum):
     SET_ROOM_CONFIRM = 204
     SET_ROOM_VALUE_REQUEST = 205
     SET_ROOM_VALUE_CONFIRM = 206
+    # Seen while the official app started and stopped a boost.
+    ROOM_VALUE_NOTIFICATION = 207
     RUN_STATE_REQUEST = 240
     RUN_STATE_CONFIRM = 241
     SET_RUN_STATE_REQUEST = 243
@@ -153,6 +157,14 @@ class OperationType(IntEnum):
     DEVICE_PROPERTIES_CONFIRM = 347
 
 
+CONFIRMATIONS: Mapping[OperationType, OperationType] = {
+    item: OperationType[f"{item.name.removesuffix('_REQUEST')}_CONFIRM"]
+    for item in OperationType
+    if item.name.endswith("_REQUEST")
+}
+"""The confirmation that answers each request."""
+
+
 class UpgradeCommand(IntEnum):
     """Position of a block in a firmware upload, from the app's enumeration."""
 
@@ -172,7 +184,7 @@ class PropertySequenceCommand(IntEnum):
 
 @dataclass(frozen=True, slots=True)
 class Operation:
-    """Decoded operation envelope."""
+    """Envelope of a request, confirmation or notification."""
 
     type: int
     result: int | None = None
@@ -180,6 +192,7 @@ class Operation:
     reference: int | None = None
 
     def encode(self) -> bytes:
+        """Build the envelope of a frame."""
         message = bytearray(encode_uint(1, self.type))
         if self.result is not None:
             message.extend(encode_uint(2, self.result))
@@ -191,16 +204,12 @@ class Operation:
 
     @classmethod
     def decode(cls, message: bytes) -> Operation:
+        """Read the envelope of a frame."""
         fields = decode_fields(message)
-        description = bytes_value(fields, 3)
         return cls(
             type=uint_value(fields, 1) or 0,
             result=uint_value(fields, 2),
-            description=(
-                description.decode(errors="replace")
-                if description is not None
-                else None
-            ),
+            description=text_value(fields, 3),
             reference=uint_value(fields, 4),
         )
 
@@ -211,14 +220,15 @@ class Frame:
 
     source: UUID
     destination: UUID
-    operation: bytes
+    operation: Operation
     body: bytes = b""
 
     def encode(self) -> bytes:
-        operation_length = len(self.operation)
-        if operation_length > MAX_OPERATION_SIZE:
+        """Build the bytes sent to the peer."""
+        operation = self.operation.encode()
+        if len(operation) > MAX_OPERATION_SIZE:
             raise ProtocolError("operation envelope is too large")
-        payload_length = FRAME_HEADER_SIZE + operation_length + len(self.body)
+        payload_length = FRAME_HEADER_SIZE + len(operation) + len(self.body)
         if payload_length > MAX_FRAME_PAYLOAD:
             raise ProtocolError("frame payload is too large")
         return b"".join(
@@ -226,36 +236,47 @@ class Frame:
                 struct.pack("!I", payload_length),
                 self.source.bytes,
                 self.destination.bytes,
-                struct.pack("!H", operation_length),
-                self.operation,
+                struct.pack("!H", len(operation)),
+                operation,
                 self.body,
             )
         )
 
-    @classmethod
-    def decode(cls, buffer: bytes) -> tuple[Frame, bytes]:
-        if len(buffer) < 4:
-            raise IncompleteFrame
-        payload_length = struct.unpack_from("!I", buffer)[0]
-        if not FRAME_HEADER_SIZE <= payload_length <= MAX_FRAME_PAYLOAD:
-            raise ProtocolError("invalid frame payload length")
-        frame_end = payload_length + 4
-        if len(buffer) < frame_end:
-            raise IncompleteFrame
-        operation_length = struct.unpack_from("!H", buffer, 36)[0]
+
+class FrameBuffer:
+    """Cut the byte stream of a connection into frames."""
+
+    def __init__(self) -> None:
+        self._pending = bytearray()
+
+    def feed(self, data: bytes) -> Iterator[Frame]:
+        """Take over received bytes and return the frames they complete."""
+        pending = self._pending
+        pending += data
+        while len(pending) >= 4:
+            (payload_length,) = struct.unpack_from("!I", pending)
+            if not FRAME_HEADER_SIZE <= payload_length <= MAX_FRAME_PAYLOAD:
+                raise ProtocolError("invalid frame payload length")
+            frame_end = 4 + payload_length
+            if len(pending) < frame_end:
+                return
+            frame = bytes(pending[:frame_end])
+            del pending[:frame_end]
+            yield self._decode(frame)
+
+    @staticmethod
+    def _decode(frame: bytes) -> Frame:
+        (operation_length,) = struct.unpack_from("!H", frame, 36)
         if operation_length > MAX_OPERATION_SIZE:
             raise ProtocolError("invalid operation envelope length")
         operation_end = 38 + operation_length
-        if operation_end > frame_end:
+        if operation_end > len(frame):
             raise ProtocolError("operation envelope exceeds the frame")
-        return (
-            cls(
-                source=UUID(bytes=buffer[4:20]),
-                destination=UUID(bytes=buffer[20:36]),
-                operation=buffer[38:operation_end],
-                body=buffer[operation_end:frame_end],
-            ),
-            buffer[frame_end:],
+        return Frame(
+            source=UUID(bytes=frame[4:20]),
+            destination=UUID(bytes=frame[20:36]),
+            operation=Operation.decode(frame[38:operation_end]),
+            body=frame[operation_end:],
         )
 
 
@@ -282,9 +303,8 @@ def decode_pairing(message: bytes) -> tuple[int, UUID | None]:
 def decode_version(message: bytes) -> VersionInfo:
     """Decode the gateway's version values and its serial number."""
     fields = decode_fields(message)
-    serial = bytes_value(fields, 2)
     return VersionInfo(
-        serial_number=serial.decode(errors="replace") if serial else None,
+        serial_number=text_value(fields, 2),
         system_version=uint_value(fields, 1),
         comfonet_version=uint_value(fields, 3),
         property_list_version=uint_value(fields, 4),
@@ -326,7 +346,6 @@ def _decode_day_plan(message: bytes | None) -> DayPlan | None:
         plan_id = uint_value(fields, 1)
         if plan_id is None:
             return None
-        raw_name = bytes_value(fields, 2)
         slots: list[tuple[int, int]] = []
         for slot in bytes_values(fields, 3):
             slot_fields = decode_fields(slot)
@@ -350,7 +369,7 @@ def _decode_day_plan(message: bytes | None) -> DayPlan | None:
         return None
     return DayPlan(
         plan_id=plan_id,
-        name=raw_name.decode(errors="replace") if raw_name else None,
+        name=text_value(fields, 2),
         slots=tuple(slots),
         functions=tuple(functions),
     )
@@ -369,10 +388,9 @@ def _decode_week_plan(message: bytes | None) -> WeekPlan | None:
     plan_id = uint_value(week_fields, 1)
     if plan_id is None:
         return None
-    raw_name = bytes_value(week_fields, 2)
     return WeekPlan(
         plan_id=plan_id,
-        name=raw_name.decode(errors="replace") if raw_name else None,
+        name=text_value(week_fields, 2),
         days=tuple(
             uint_value(week_fields, number) or 0 for number in WEEK_PLAN_DAY_FIELDS
         ),
@@ -388,9 +406,9 @@ def decode_schedules(message: bytes) -> Schedules:
         if (plan := _decode_day_plan(value)) is not None
     )
     week_plans = tuple(
-        plan
+        week_plan
         for value in bytes_values(fields, 2)
-        if (plan := _decode_week_plan(value)) is not None
+        if (week_plan := _decode_week_plan(value)) is not None
     )
     return Schedules(day_plans=day_plans, week_plans=week_plans)
 
@@ -502,13 +520,11 @@ def decode_action_log(message: bytes) -> tuple[ActionLogEntry, ...]:
     entries: list[ActionLogEntry] = []
     for value in bytes_values(decode_fields(message), 1):
         fields = decode_fields(value)
-        nickname = bytes_value(fields, 1)
-        text = bytes_value(fields, 3)
         entries.append(
             ActionLogEntry(
-                nickname=nickname.decode(errors="replace") if nickname else None,
+                nickname=text_value(fields, 1),
                 timestamp=uint_value(fields, 2),
-                message=text.decode(errors="replace") if text else None,
+                message=text_value(fields, 3),
                 params=tuple(
                     item.decode(errors="replace")
                     for item in bytes_values(fields, 4)
@@ -580,19 +596,15 @@ SITE_NAME_MAX_BYTES = 32
 SITE_UPDATE_FIELDS = (1, 2, 3, 4, 5, 20)
 
 
-def _text(value: bytes | None) -> str | None:
-    return value.decode(errors="replace") if value else None
-
-
 def decode_site_info(message: bytes) -> SiteInfo:
     """Decode the system name, language, country and network connection."""
     fields = decode_fields(message)
     return SiteInfo(
-        name=_text(bytes_value(fields, 1)),
+        name=text_value(fields, 1),
         language=uint_value(fields, 2),
         location=uint_value(fields, 3),
         timezone=uint_value(fields, 4),
-        timezone_name=_text(bytes_value(fields, 5)),
+        timezone_name=text_value(fields, 5),
         network_mode=uint_value(fields, 7),
         raw=message,
     )
@@ -625,20 +637,12 @@ def encode_site_info(
         elif item.number == 2 and language is not None:
             message.extend(encode_uint(2, language))
         else:
-            message.extend(_encode_field(item))
+            message.extend(encode_field(item))
     if name is not None and 1 not in seen:
         message[0:0] = encode_bytes(1, name.encode())
     if language is not None and 2 not in seen:
         raise ProtocolError("the gateway does not report a language")
     return bytes(message)
-
-
-def _repeated_uints(fields: tuple[Field, ...], number: int) -> tuple[int, ...]:
-    """Return a repeated number field, written one by one or packed."""
-    values = list(uint_values(fields, number))
-    for packed in bytes_values(fields, number):
-        values.extend(decode_packed_uints(packed))
-    return tuple(values)
 
 
 def decode_paired_apps(message: bytes) -> tuple[PairedApp, ...]:
@@ -649,7 +653,7 @@ def decode_paired_apps(message: bytes) -> tuple[PairedApp, ...]:
         apps.append(
             PairedApp(
                 app_id=uint_value(fields, 1),
-                nickname=_text(bytes_value(fields, 2)),
+                nickname=text_value(fields, 2),
                 last_active=uint_value(fields, 3),
             )
         )
@@ -663,8 +667,8 @@ def decode_update_progress(message: bytes) -> UpdateProgress:
         remaining_minutes=uint_value(fields, 1),
         updating_device_id=uint_value(fields, 2),
         progress=uint_value(fields, 3),
-        up_to_date_device_ids=_repeated_uints(fields, 4),
-        queued_device_ids=_repeated_uints(fields, 5),
+        up_to_date_device_ids=repeated_uints(fields, 4),
+        queued_device_ids=repeated_uints(fields, 5),
     )
 
 
@@ -684,7 +688,7 @@ def encode_summer_ventilation_settings(enabled: bool, duration_hours: int) -> by
     """Build a complete gateway-wide summer function configuration."""
     if not isinstance(enabled, bool):
         # Callers handle invalid settings as ValueError, like the duration.
-        raise ValueError("summer ventilation enabled must be a boolean")  # noqa: TRY004
+        raise ValueError("summer ventilation enabled must be a boolean")
     if (
         isinstance(duration_hours, bool)
         or not isinstance(duration_hours, int)
@@ -705,18 +709,27 @@ def encode_run_state(
     return body
 
 
-def decode_rooms(message: bytes) -> tuple[Room, ...]:
-    """Decode the complete room and attached-device model."""
-    fields = decode_fields(message)
-    return tuple(_decode_room(value) for value in bytes_values(fields, 1))
+def decode_rooms(
+    message: bytes, known: Mapping[bytes, Room] | None = None
+) -> tuple[Room, ...]:
+    """Decode the complete room and attached-device model.
+
+    Most rooms do not change between two reads. A room whose bytes are among
+    the known ones, given by their raw message, is not decoded again.
+    """
+    return tuple(
+        found
+        if known is not None and (found := known.get(value)) is not None
+        else _decode_room(value)
+        for value in bytes_values(decode_fields(message), 1)
+    )
 
 
 def _decode_room(message: bytes) -> Room:
     fields = decode_fields(message)
-    raw_name = bytes_value(fields, 2)
     return Room(
         room_id=_required_uint(fields, 1, "room ID"),
-        name=raw_name.decode(errors="replace") if raw_name else "Ventilation",
+        name=text_value(fields, 2) or "Ventilation",
         room_type=uint_value(fields, 3),
         target_level=uint_value(fields, 21),
         ventilation=tuple(
@@ -734,15 +747,23 @@ def _decode_room(message: bytes) -> Room:
 def _decode_ventilation(message: bytes) -> VentilationValue:
     fields = decode_fields(message)
     return VentilationValue(
-        temperature_mode=_required_uint(fields, 1, "temperature mode"),
-        level=_required_uint(fields, 2, "ventilation level"),
+        temperature_mode=uint_value(fields, 1) or 0,
+        level=uint_value(fields, 2) or 0,
     )
+
+
+def _optional_flag(fields: Fields, number: int) -> bool | None:
+    value = uint_value(fields, number)
+    return bool(value) if value is not None else None
 
 
 def _decode_device(message: bytes) -> AttachedDevice:
     fields = decode_fields(message)
-    level_zero = uint_value(fields, 20)
-    filter_warning = uint_value(fields, 31)
+    properties: dict[ValueId, PropertyValue] = {}
+    for value in bytes_values(fields, 101):
+        found = _decode_property(value)
+        if found is not None:
+            properties.setdefault(found.key.value_id, found)
     summer_available = uint_value(fields, 19)
     return AttachedDevice(
         device_id=_required_uint(fields, 1, "device ID"),
@@ -753,13 +774,11 @@ def _decode_device(message: bytes) -> AttachedDevice:
         battery_state=uint_value(fields, 6),
         signal_strength=uint_value(fields, 7),
         errors=uint_values(fields, 10),
-        level_zero_supported=bool(level_zero) if level_zero is not None else None,
-        filter_warning=(bool(filter_warning) if filter_warning is not None else None),
+        level_zero_supported=_optional_flag(fields, 20),
+        filter_warning=_optional_flag(fields, 31),
         filter_runtime=uint_value(fields, 41),
         filter_maximum=uint_value(fields, 42),
-        properties=tuple(
-            _decode_property(value) for value in bytes_values(fields, 101)
-        ),
+        properties=properties,
         sensor_readings=tuple(
             reading
             for value in bytes_values(fields, 8)
@@ -781,19 +800,25 @@ def _decode_sensor_reading(message: bytes) -> tuple[int, int] | None:
     return sensor_type, value
 
 
-def _decode_property(message: bytes) -> PropertyValue:
+def _decode_property(message: bytes) -> PropertyValue | None:
+    """Decode a device-specific value; one without its identity is left out."""
     fields = decode_fields(message)
-    key_fields = decode_fields(_required_bytes(fields, 1, "property key"))
+    key = bytes_value(fields, 1)
+    if key is None:
+        return None
+    key_fields = decode_fields(key)
+    class_id = uint_value(key_fields, 4)
+    property_id = uint_value(key_fields, 6)
+    if class_id is None or property_id is None:
+        return None
     return PropertyValue(
         key=PropertyKey(
-            product_type=_required_uint(key_fields, 1, "product type"),
-            hardware_version=_required_uint(key_fields, 2, "hardware version"),
-            minimum_software_version=_required_uint(
-                key_fields, 3, "minimum software version"
-            ),
-            class_id=_required_uint(key_fields, 4, "property class"),
-            instance_id=_required_uint(key_fields, 5, "property instance"),
-            property_id=_required_uint(key_fields, 6, "property ID"),
+            product_type=uint_value(key_fields, 1) or 0,
+            hardware_version=uint_value(key_fields, 2) or 0,
+            minimum_software_version=uint_value(key_fields, 3) or 0,
+            class_id=class_id,
+            instance_id=uint_value(key_fields, 5) or 0,
+            property_id=property_id,
         ),
         value=bytes_value(fields, 2),
     )
@@ -826,11 +851,8 @@ def encode_room_level(room: Room, temperature_mode: int, level: int) -> bytes:
     return encode_bytes(1, bytes(room_value))
 
 
-def encode_property_request(
-    command: PropertySequenceCommand, device_id: int, key: PropertyKey
-) -> bytes:
-    """Build one item in a bounded device-property read sequence."""
-    key_message = b"".join(
+def _encode_property_key(key: PropertyKey) -> bytes:
+    return b"".join(
         (
             encode_uint(1, key.product_type),
             encode_uint(2, key.hardware_version),
@@ -840,11 +862,17 @@ def encode_property_request(
             encode_uint(6, key.property_id),
         )
     )
+
+
+def encode_property_request(
+    command: PropertySequenceCommand, device_id: int, key: PropertyKey
+) -> bytes:
+    """Build one item in a bounded device-property read sequence."""
     return b"".join(
         (
             encode_uint(1, int(command)),
             encode_uint(2, device_id),
-            encode_bytes(3, key_message),
+            encode_bytes(3, _encode_property_key(key)),
         )
     )
 
@@ -858,7 +886,7 @@ def encode_filter_reset_room(room: Room, device_id: int) -> bytes:
     room_value = bytearray()
     for field in decode_fields(room.raw):
         if field.number != 8 or field.wire_type is not WireType.BYTES:
-            room_value.extend(_encode_field(field))
+            room_value.extend(encode_field(field))
             continue
 
         device_fields = decode_fields(bytes(field.value))
@@ -872,7 +900,7 @@ def encode_filter_reset_room(room: Room, device_id: int) -> bytes:
         writable_fields = tuple(
             item for item in device_fields if item.number not in (30, 31, 41)
         )
-        device_value = bytearray(_encode_fields(writable_fields))
+        device_value = bytearray(encode_fields(writable_fields))
         if is_target:
             device_value.extend(encode_uint(31, 0))
         room_value.extend(encode_bytes(8, bytes(device_value)))
@@ -954,9 +982,9 @@ def _encode_room_write(
             writable_fields = tuple(
                 item for item in device_fields if item.number not in (30, 31, 41)
             )
-            room_value.extend(encode_bytes(8, _encode_fields(writable_fields)))
+            room_value.extend(encode_bytes(8, encode_fields(writable_fields)))
             continue
-        room_value.extend(_encode_field(field))
+        room_value.extend(encode_field(field))
     if not name_written:
         raise ProtocolError("the room does not report a name")
     for number, value in pending.items():
@@ -968,17 +996,7 @@ def encode_property_update(device_id: int, key: PropertyKey, value: bytes) -> by
     """Build a single, confirmed device-property write."""
     if not value:
         raise ValueError("device-property value must not be empty")
-    key_message = b"".join(
-        (
-            encode_uint(1, key.product_type),
-            encode_uint(2, key.hardware_version),
-            encode_uint(3, key.minimum_software_version),
-            encode_uint(4, key.class_id),
-            encode_uint(5, key.instance_id),
-            encode_uint(6, key.property_id),
-        )
-    )
-    property_value = encode_bytes(1, key_message) + encode_bytes(2, value)
+    property_value = encode_bytes(1, _encode_property_key(key)) + encode_bytes(2, value)
     return b"".join(
         (
             encode_uint(1, int(PropertySequenceCommand.FINISH)),
@@ -988,33 +1006,14 @@ def encode_property_update(device_id: int, key: PropertyKey, value: bytes) -> by
     )
 
 
-def _encode_fields(fields: tuple[Field, ...]) -> bytes:
-    """Re-encode decoded fields while preserving unknown gateway data."""
-    return b"".join(_encode_field(field) for field in fields)
-
-
-def _encode_field(field: Field) -> bytes:
-    """Encode one already decoded Protocol Buffers field."""
-    if field.wire_type is WireType.VARINT:
-        return encode_uint(field.number, int(field.value))
-    if field.wire_type is WireType.BYTES:
-        return encode_bytes(field.number, bytes(field.value))
-
-    value = bytes(field.value)
-    expected_length = 8 if field.wire_type is WireType.FIXED_64 else 4
-    if len(value) != expected_length:
-        raise ProtocolError("invalid fixed-width Protocol Buffers field")
-    return encode_varint((field.number << 3) | int(field.wire_type)) + value
-
-
-def _required_uint(fields: tuple, number: int, label: str) -> int:
+def _required_uint(fields: Fields, number: int, label: str) -> int:
     value = uint_value(fields, number)
     if value is None:
         raise ProtocolError(f"missing {label}")
     return value
 
 
-def _required_bytes(fields: tuple, number: int, label: str) -> bytes:
+def _required_bytes(fields: Fields, number: int, label: str) -> bytes:
     value = bytes_value(fields, number)
     if value is None:
         raise ProtocolError(f"missing {label}")

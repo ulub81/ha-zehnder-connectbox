@@ -4,7 +4,9 @@
       "already_configured": "This ConnectBox is already configured.",
       "discovery_failed": "The selected ConnectBox is no longer available.",
       "pairing_failed": "Pairing with the ConnectBox did not complete.",
-      "wrong_gateway": "This ConnectBox does not match the existing integration entry."
+      "wrong_gateway": "This ConnectBox does not match the existing integration entry.",
+      "reauth_successful": "The ConnectBox was paired again.",
+      "reconfigure_successful": "The address of the ConnectBox was changed."
     },
     "error": {
       "cannot_connect": "No ConnectBox responded at this address.",
@@ -72,6 +74,20 @@
       }
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Measurements",
+        "description": "The ConnectBox fetches fan speeds and temperatures from the ventilation units by radio. Levels, humidity, CO2 and faults are not affected: the units report them on their own.",
+        "data": {
+          "telemetry_interval": "Interval"
+        },
+        "data_description": {
+          "telemetry_interval": "A shorter interval uses more of the limited radio time; see the sensor Radio duty cycle."
+        }
+      }
+    }
+  },
   "entity": {
     "button": {
       "reset_filter_timer": {
@@ -127,6 +143,18 @@
       },
       "absence_active": {
         "name": "Absence running"
+      },
+      "responding": {
+        "name": "Reports values",
+        "state": {
+          "off": "No",
+          "on": "Yes"
+        },
+        "state_attributes": {
+          "missing_values": {
+            "name": "Missing values"
+          }
+        }
       }
     },
     "fan": {
@@ -665,6 +693,9 @@
     },
     "firmware_invalid": {
       "message": "The firmware package changed or is no longer valid. Copy it again from the official app."
+    },
+    "update_failed": {
+      "message": "The ConnectBox cannot be reached: {error}"
     }
   },
   "services": {

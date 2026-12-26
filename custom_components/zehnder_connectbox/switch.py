@@ -1,150 +1,45 @@
-"""Gateway-wide controls for Zehnder ConnectBox."""
+"""Switches of the system and the boost of its rooms."""
 
 from __future__ import annotations
 
 import time
-from datetime import UTC, datetime
+from collections.abc import Iterator
+from typing import Any
 
-from homeassistant.components.switch import SwitchEntity
+from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import ZehnderConnectBoxConfigEntry
-from .const import CONF_GATEWAY_UUID
-from .entity import ConnectBoxDeviceEntity, ConnectBoxGatewayEntity
-from .models import GatewaySnapshot, RunMode, TemperatureMode
-from .profiles import (
-    supports_boost,
-    supports_summer_ventilation,
+from .api.models import GatewaySnapshot, RunMode, TemperatureMode
+from .api.profiles import supports_boost
+from .coordinator import ConnectBoxConfigEntry
+from .entity import (
+    EntityRequest,
+    GatewayEntity,
+    UnitEntity,
+    async_add_when_reported,
+    supported_units,
 )
+from .helpers import utc_text
 
+PARALLEL_UPDATES = 0
 
-def _supports_summer_ventilation(snapshot: GatewaySnapshot) -> bool:
-    """Require a gateway setting and an explicitly capable supported unit."""
-    return (
-        snapshot.summer_ventilation_settings is not None
-        and supports_summer_ventilation(snapshot.rooms)
-    )
-
-
-async def async_setup_entry(
-    hass: HomeAssistant,
-    entry: ZehnderConnectBoxConfigEntry,
-    async_add_entities: AddConfigEntryEntitiesCallback,
-) -> None:
-    """Set up standby and any reported summer ventilation control."""
-    coordinator = entry.runtime_data
-    async_add_entities(
-        [
-            ConnectBoxVentilationSwitch(coordinator),
-            ConnectBoxPresenceSwitch(coordinator),
-        ]
-    )
-    summer_added = False
-
-    @callback
-    def add_summer_when_supported() -> None:
-        nonlocal summer_added
-        if (
-            summer_added
-            or coordinator.data is None
-            or not _supports_summer_ventilation(coordinator.data)
-        ):
-            return
-        async_add_entities(
-            [
-                ConnectBoxSummerVentilationSwitch(coordinator),
-                ConnectBoxSummerVentilationEnabledSwitch(coordinator),
-            ]
-        )
-        summer_added = True
-
-    add_summer_when_supported()
-    entry.async_on_unload(coordinator.async_add_listener(add_summer_when_supported))
-
-    known_boost: set[int] = set()
-
-    @callback
-    def add_boost_switches() -> None:
-        if coordinator.data is None:
-            return
-        new_ids = {
-            device.device_id
-            for room in coordinator.data.rooms
-            for device in room.devices
-            if supports_boost(room, device)
-        } - known_boost
-        if new_ids:
-            async_add_entities(
-                ConnectBoxBoostSwitch(coordinator, device_id)
-                for device_id in sorted(new_ids)
-            )
-            known_boost.update(new_ids)
-
-    add_boost_switches()
-    entry.async_on_unload(coordinator.async_add_listener(add_boost_switches))
-
-    absence_added = False
-
-    @callback
-    def add_absence_switch() -> None:
-        nonlocal absence_added
-        if (
-            absence_added
-            or coordinator.data is None
-            or coordinator.data.run_state.standby_mode is None
-        ):
-            return
-        async_add_entities([ConnectBoxAbsencePlannerSwitch(coordinator)])
-        absence_added = True
-
-    add_absence_switch()
-    entry.async_on_unload(coordinator.async_add_listener(add_absence_switch))
-
-    remote_added = False
-
-    @callback
-    def add_remote_access_switch() -> None:
-        nonlocal remote_added
-        if (
-            remote_added
-            or coordinator.data is None
-            or coordinator.data.remote_access is None
-        ):
-            return
-        async_add_entities([ConnectBoxRemoteAccessSwitch(coordinator)])
-        remote_added = True
-
-    add_remote_access_switch()
-    entry.async_on_unload(coordinator.async_add_listener(add_remote_access_switch))
-
-
-class ConnectBoxVentilationSwitch(ConnectBoxGatewayEntity, SwitchEntity):
-    """Expose global standby as an on/off control."""
-
-    _attr_translation_key = "central_ventilation"
-
-    def __init__(self, coordinator) -> None:
-        super().__init__(coordinator)
-        gateway_uuid = coordinator.entry.data[CONF_GATEWAY_UUID]
-        self._attr_unique_id = f"{gateway_uuid}_ventilation_power"
-
-    @property
-    def is_on(self) -> bool | None:
-        """Return whether the gateway is outside standby."""
-        if self.coordinator.data is None:
-            return None
-        return self.coordinator.data.run_state.run_mode != RunMode.OFF
-
-    async def async_turn_on(self, **kwargs) -> None:
-        """Restore the most recently verified active mode."""
-        await self.coordinator.async_set_power(True)
-
-    async def async_turn_off(self, **kwargs) -> None:
-        """Put all attached ventilation units into standby."""
-        await self.coordinator.async_set_power(False)
-
+CENTRAL_VENTILATION = SwitchEntityDescription(
+    key="ventilation_power", translation_key="central_ventilation"
+)
+PRESENCE = SwitchEntityDescription(key="presence")
+SUMMER_VENTILATION = SwitchEntityDescription(key="summer_ventilation")
+SUMMER_FUNCTION = SwitchEntityDescription(
+    key="summer_ventilation_enabled", entity_category=EntityCategory.CONFIG
+)
+ABSENCE_PLANNER = SwitchEntityDescription(key="absence_planner")
+REMOTE_ACCESS = SwitchEntityDescription(
+    key="remote_access_switch",
+    translation_key="remote_access",
+    entity_category=EntityCategory.CONFIG,
+)
+BOOST = SwitchEntityDescription(key="boost")
 
 # Run-state field 3 from the app's enumeration.
 SITUATION_SOURCES = {
@@ -155,174 +50,170 @@ SITUATION_SOURCES = {
 }
 
 
-class ConnectBoxPresenceSwitch(ConnectBoxGatewayEntity, SwitchEntity):
-    """At home or away while the schedule runs, like the house on the app's
-    start screen.
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: ConnectBoxConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Add the switches the ConnectBox and its units support."""
+
+    def reported(snapshot: GatewaySnapshot) -> Iterator[EntityRequest]:
+        yield CentralVentilationSwitch, CENTRAL_VENTILATION
+        yield PresenceSwitch, PRESENCE
+        if snapshot.summer_ventilation_settings is not None:
+            yield SummerVentilationSwitch, SUMMER_VENTILATION
+            yield SummerFunctionSwitch, SUMMER_FUNCTION
+        if snapshot.run_state.standby_mode is not None:
+            yield AbsencePlannerSwitch, ABSENCE_PLANNER
+        if snapshot.remote_access is not None:
+            yield RemoteAccessSwitch, REMOTE_ACCESS
+        for unit in supported_units(snapshot):
+            if supports_boost(unit.room, unit.device):
+                yield BoostSwitch, BOOST, unit.device.device_id
+
+    async_add_when_reported(entry, async_add_entities, reported)
+
+
+class CentralVentilationSwitch(GatewayEntity, SwitchEntity):
+    """The whole system: off puts all units into standby."""
+
+    @property
+    def is_on(self) -> bool:
+        """Return whether the system is outside standby."""
+        return self.snapshot.run_state.run_mode != RunMode.OFF
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Restore the last operating mode."""
+        await self.coordinator.async_set_power(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Put all units into standby."""
+        await self.coordinator.async_set_power(False)
+
+
+class PresenceSwitch(GatewayEntity, SwitchEntity):
+    """At home or away while the schedule runs, like the house in the app.
 
     On is at home: the schedule's situations apply. Off is away until the
     switch is turned on again or the schedule switches; the operating mode
     stays automatic, unlike selecting a situation, which switches to manual.
     """
 
-    _attr_translation_key = "presence"
-    _attr_icon = "mdi:home-account"
-
-    def __init__(self, coordinator) -> None:
-        super().__init__(coordinator)
-        gateway_uuid = coordinator.entry.data[CONF_GATEWAY_UUID]
-        self._attr_unique_id = f"{gateway_uuid}_presence"
-
     @property
-    def is_on(self) -> bool | None:
+    def is_on(self) -> bool:
         """Return whether the system is at home."""
-        snapshot = self.coordinator.data
-        if snapshot is None:
-            return None
-        return snapshot.run_state.temperature_mode != TemperatureMode.AWAY
+        return self.snapshot.run_state.temperature_mode != TemperatureMode.AWAY
 
     @property
     def available(self) -> bool:
-        """Only offer the switch while the schedule runs, as in the app."""
-        snapshot = self.coordinator.data
-        return bool(
-            super().available
-            and snapshot is not None
-            and snapshot.run_state.run_mode == RunMode.AUTOMATIC
-            and snapshot.run_state.temperature_mode
+        """Return whether the schedule runs, as in the app."""
+        if not super().available:
+            return False
+        run_state = self.snapshot.run_state
+        return (
+            run_state.run_mode == RunMode.AUTOMATIC
+            and run_state.temperature_mode
             in (TemperatureMode.AWAKE, TemperatureMode.ASLEEP, TemperatureMode.AWAY)
         )
 
     @property
-    def extra_state_attributes(self) -> dict[str, str | int | None]:
-        """Show why the current situation applies."""
-        snapshot = self.coordinator.data
-        source = snapshot.run_state.situation_source if snapshot else None
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return why the current situation applies."""
+        source = self.snapshot.run_state.situation_source
         return {"source": SITUATION_SOURCES.get(source, source) if source else None}
 
-    async def async_turn_on(self, **kwargs) -> None:
+    async def async_turn_on(self, **kwargs: Any) -> None:
         """Return to at home."""
-        await self.coordinator.async_set_presence(True)
+        await self._async_set_presence(True)
 
-    async def async_turn_off(self, **kwargs) -> None:
+    async def async_turn_off(self, **kwargs: Any) -> None:
         """Switch to away while the schedule keeps running."""
-        await self.coordinator.async_set_presence(False)
+        await self._async_set_presence(False)
+
+    async def _async_set_presence(self, home: bool) -> None:
+        await self.coordinator.async_execute(self.coordinator.client.set_presence(home))
 
 
-class ConnectBoxSummerVentilationSwitch(ConnectBoxGatewayEntity, SwitchEntity):
-    """Start or stop the app-configured summer interval for the gateway."""
-
-    _attr_translation_key = "summer_ventilation"
-
-    def __init__(self, coordinator) -> None:
-        super().__init__(coordinator)
-        gateway_uuid = coordinator.entry.data[CONF_GATEWAY_UUID]
-        self._attr_unique_id = f"{gateway_uuid}_summer_ventilation"
+class SummerVentilationSwitch(GatewayEntity, SwitchEntity):
+    """The summer ventilation interval, which runs for the set duration."""
 
     @property
     def is_on(self) -> bool | None:
-        """Follow the gateway's active flag so a running interval remains stoppable."""
-        snapshot = self.coordinator.data
-        if snapshot is None:
-            return None
-        return snapshot.run_state.summer_ventilation
+        """Return the reported flag, so a running interval can be stopped."""
+        return self.snapshot.run_state.summer_ventilation
 
     @property
     def available(self) -> bool:
-        """Keep a running interval stoppable after the app disables the feature."""
-        snapshot = self.coordinator.data
-        settings = snapshot.summer_ventilation_settings if snapshot else None
-        return bool(
-            super().available
-            and snapshot is not None
-            and _supports_summer_ventilation(snapshot)
-            and snapshot.run_state.run_mode in (RunMode.AUTOMATIC, RunMode.MANUAL)
-            and snapshot.run_state.temperature_mode in (0, 1, 2)
-            and self.is_on is not None
-            and (
-                snapshot.run_state.summer_ventilation is True
-                or (
-                    settings is not None
-                    and settings.enabled
-                    and settings.duration_hours is not None
-                    and 1 <= settings.duration_hours <= 24
-                )
-            )
-        )
+        """Return whether an interval can be started, or stopped if one runs."""
+        if not super().available or self.is_on is None:
+            return False
+        run_state = self.snapshot.run_state
+        settings = self.snapshot.summer_ventilation_settings
+        if (
+            settings is None
+            or run_state.run_mode not in (RunMode.AUTOMATIC, RunMode.MANUAL)
+            or run_state.temperature_mode
+            not in (TemperatureMode.AWAKE, TemperatureMode.ASLEEP, TemperatureMode.AWAY)
+        ):
+            return False
+        return self.is_on or (settings.enabled and settings.duration_valid)
 
     @property
-    def extra_state_attributes(self) -> dict[str, int | str | None]:
-        """Show the configured duration and reported end of an interval."""
-        snapshot = self.coordinator.data
-        if snapshot is None:
-            return {}
-        settings = snapshot.summer_ventilation_settings
-        end = snapshot.run_state.summer_ventilation_end
-        try:
-            ends_at = datetime.fromtimestamp(end, UTC).isoformat() if end else None
-        except (OverflowError, OSError, ValueError):
-            ends_at = None
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the set duration and the end of the interval."""
+        settings = self.snapshot.summer_ventilation_settings
         return {
             "duration_hours": settings.duration_hours if settings else None,
-            "ends_at": ends_at,
+            "ends_at": utc_text(self.snapshot.run_state.summer_ventilation_end),
         }
 
-    async def async_turn_on(self, **kwargs) -> None:
-        """Start summer ventilation for the configured duration."""
-        await self.coordinator.async_set_summer_ventilation(True)
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Start an interval."""
+        await self._async_set_running(True)
 
-    async def async_turn_off(self, **kwargs) -> None:
-        """Stop the active summer ventilation interval."""
-        await self.coordinator.async_set_summer_ventilation(False)
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Stop the running interval."""
+        await self._async_set_running(False)
+
+    async def _async_set_running(self, running: bool) -> None:
+        await self.coordinator.async_execute(
+            self.coordinator.client.set_summer_ventilation(running)
+        )
 
 
-class ConnectBoxSummerVentilationEnabledSwitch(ConnectBoxGatewayEntity, SwitchEntity):
-    """Configure whether the gateway permits summer ventilation."""
-
-    _attr_translation_key = "summer_ventilation_enabled"
-    _attr_entity_category = EntityCategory.CONFIG
-
-    def __init__(self, coordinator) -> None:
-        super().__init__(coordinator)
-        gateway_uuid = coordinator.entry.data[CONF_GATEWAY_UUID]
-        self._attr_unique_id = f"{gateway_uuid}_summer_ventilation_enabled"
+class SummerFunctionSwitch(GatewayEntity, SwitchEntity):
+    """Whether summer ventilation is allowed at all."""
 
     @property
     def is_on(self) -> bool | None:
-        """Return the gateway's function setting."""
-        snapshot = self.coordinator.data
-        settings = snapshot.summer_ventilation_settings if snapshot else None
+        """Return the reported setting."""
+        settings = self.snapshot.summer_ventilation_settings
         return settings.enabled if settings is not None else None
 
     @property
     def available(self) -> bool:
-        """Avoid changing configuration during an active interval."""
-        snapshot = self.coordinator.data
-        return bool(
+        """Return whether the setting can be changed, as between intervals."""
+        return (
             super().available
-            and snapshot is not None
-            and _supports_summer_ventilation(snapshot)
-            and snapshot.run_state.summer_ventilation is False
+            and self.is_on is not None
+            and self.snapshot.run_state.summer_ventilation is False
         )
 
-    async def async_turn_on(self, **kwargs) -> None:
-        """Enable the configured summer function."""
-        await self.coordinator.async_set_summer_configuration(enabled=True)
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Allow summer ventilation."""
+        await self._async_set_allowed(True)
 
-    async def async_turn_off(self, **kwargs) -> None:
-        """Disable the summer function while preserving its duration."""
-        await self.coordinator.async_set_summer_configuration(enabled=False)
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Forbid summer ventilation and keep its duration."""
+        await self._async_set_allowed(False)
 
-
-def _iso(timestamp: int | None) -> str | None:
-    if not timestamp:
-        return None
-    try:
-        return datetime.fromtimestamp(timestamp, UTC).isoformat()
-    except (OverflowError, OSError, ValueError):
-        return None
+    async def _async_set_allowed(self, allowed: bool) -> None:
+        await self.coordinator.async_execute(
+            self.coordinator.client.set_summer_configuration(enabled=allowed)
+        )
 
 
-class ConnectBoxAbsencePlannerSwitch(ConnectBoxGatewayEntity, SwitchEntity):
+class AbsencePlannerSwitch(GatewayEntity, SwitchEntity):
     """The app's absence planner (Abwesenheitsplaner).
 
     Switched on, the gateway puts the system into frost protection for the
@@ -330,130 +221,105 @@ class ConnectBoxAbsencePlannerSwitch(ConnectBoxGatewayEntity, SwitchEntity):
     now and lasts one day, as in the app.
     """
 
-    _attr_translation_key = "absence_planner"
-    _attr_icon = "mdi:bag-suitcase"
-
-    def __init__(self, coordinator) -> None:
-        super().__init__(coordinator)
-        gateway_uuid = coordinator.entry.data[CONF_GATEWAY_UUID]
-        self._attr_unique_id = f"{gateway_uuid}_absence_planner"
-
     @property
     def is_on(self) -> bool | None:
         """Return whether the planner is saved for a period."""
-        snapshot = self.coordinator.data
-        return snapshot.run_state.absence_planned if snapshot is not None else None
+        return self.snapshot.run_state.absence_planned
 
     @property
-    def extra_state_attributes(self) -> dict[str, object]:
-        """Show the period and whether it is running now."""
-        snapshot = self.coordinator.data
-        if snapshot is None:
-            return {}
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the period and whether it is running now."""
         start, end = self.coordinator.absence_period()
         return {
-            "starts_at": _iso(start),
-            "ends_at": _iso(end),
-            "active": snapshot.run_state.standby,
+            "starts_at": utc_text(start),
+            "ends_at": utc_text(end),
+            "active": self.snapshot.run_state.standby,
         }
 
-    async def async_turn_on(self, **kwargs) -> None:
+    async def async_turn_on(self, **kwargs: Any) -> None:
         """Save the planner for the chosen period."""
         await self.coordinator.async_set_absence(True)
 
-    async def async_turn_off(self, **kwargs) -> None:
+    async def async_turn_off(self, **kwargs: Any) -> None:
         """Switch the planner off."""
         await self.coordinator.async_set_absence(False)
 
 
-class ConnectBoxRemoteAccessSwitch(ConnectBoxGatewayEntity, SwitchEntity):
+class RemoteAccessSwitch(GatewayEntity, SwitchEntity):
     """The app's access over the internet (Zugriff über Internet).
 
     Switched off, the official app only reaches the ConnectBox in the local
     network. This integration always connects locally.
     """
 
-    _attr_translation_key = "remote_access"
-    _attr_entity_category = EntityCategory.CONFIG
-    _attr_icon = "mdi:cloud-lock"
-
-    def __init__(self, coordinator) -> None:
-        super().__init__(coordinator)
-        gateway_uuid = coordinator.entry.data[CONF_GATEWAY_UUID]
-        self._attr_unique_id = f"{gateway_uuid}_remote_access_switch"
-
     @property
     def is_on(self) -> bool | None:
         """Return whether access over the internet is enabled."""
-        snapshot = self.coordinator.data
-        return snapshot.remote_access if snapshot is not None else None
+        return self.snapshot.remote_access
 
     @property
     def available(self) -> bool:
-        """Only allow a change while the gateway reports the setting."""
+        """Return whether the setting is reported."""
         return super().available and self.is_on is not None
 
-    async def async_turn_on(self, **kwargs) -> None:
+    async def async_turn_on(self, **kwargs: Any) -> None:
         """Enable access over the internet."""
-        await self.coordinator.async_set_remote_access(True)
+        await self.coordinator.async_execute(
+            self.coordinator.client.set_remote_access(True)
+        )
 
-    async def async_turn_off(self, **kwargs) -> None:
+    async def async_turn_off(self, **kwargs: Any) -> None:
         """Disable access over the internet."""
-        await self.coordinator.async_set_remote_access(False)
+        await self.coordinator.async_execute(
+            self.coordinator.client.set_remote_access(False)
+        )
 
 
-class ConnectBoxBoostSwitch(ConnectBoxDeviceEntity, SwitchEntity):
-    """Start or stop the boost of the unit's room, like the app's Boost button.
+class BoostSwitch(UnitEntity, SwitchEntity):
+    """The boost of the unit's room, like the app's Boost button.
 
     The state follows the end of the boost the gateway reports, so a boost
     started in the app or ended by its timer shows as well.
     """
 
-    _attr_translation_key = "boost"
-    _attr_icon = "mdi:fan-plus"
-
-    def __init__(self, coordinator, device_id: int) -> None:
-        super().__init__(coordinator, device_id)
-        gateway_uuid = coordinator.entry.data[CONF_GATEWAY_UUID]
-        self._attr_unique_id = f"{gateway_uuid}_{device_id}_boost"
-
     @property
     def is_on(self) -> bool | None:
-        """Return whether the room reports a running boost."""
-        data = self.device_data
-        return data[0].boost_active(time.time()) if data is not None else None
+        """Return whether a boost is running."""
+        unit = self.unit
+        return unit.room.boost_active(time.time()) if unit is not None else None
 
     @property
     def available(self) -> bool:
-        """Only offer the boost while the room reports its duration."""
-        if not super().available:
-            return False
-        data = self.device_data
-        return data is not None and supports_boost(*data)
+        """Return whether the room offers the boost."""
+        unit = self.unit
+        return (
+            super().available
+            and unit is not None
+            and supports_boost(unit.room, unit.device)
+        )
 
     @property
-    def extra_state_attributes(self) -> dict[str, int | str | None]:
-        """Show the room's duration and the reported end of a boost."""
-        data = self.device_data
-        if data is None:
-            return {}
-        room = data[0]
-        ends_at = None
-        if room.boost_until and room.boost_active(time.time()):
-            try:
-                ends_at = datetime.fromtimestamp(room.boost_until, UTC).isoformat()
-            except (OverflowError, OSError, ValueError):
-                ends_at = None
-        return {"duration_minutes": room.boost_duration, "ends_at": ends_at}
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return the room's duration and the end of a running boost."""
+        unit = self.unit
+        if unit is None:
+            return None
+        return {
+            "duration_minutes": unit.room.boost_duration,
+            "ends_at": utc_text(unit.room.boost_until) if self.is_on else None,
+        }
 
-    async def async_turn_on(self, **kwargs) -> None:
-        """Start a boost for the room's configured duration."""
-        data = self.device_data
-        if data is not None:
-            await self.coordinator.async_set_boost(data[0].room_id, True)
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Start a boost for the room's duration."""
+        await self._async_set_boost(True)
 
-    async def async_turn_off(self, **kwargs) -> None:
-        """End the room's running boost early."""
-        data = self.device_data
-        if data is not None:
-            await self.coordinator.async_set_boost(data[0].room_id, False)
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """End the running boost early."""
+        await self._async_set_boost(False)
+
+    async def _async_set_boost(self, active: bool) -> None:
+        unit = self.unit
+        if unit is not None:
+            await self.coordinator.async_execute(
+                self.coordinator.client.set_boost(unit.room.room_id, active)
+            )
