@@ -5,6 +5,49 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-27
+
+What Home Assistant shows is easier to read. Entities, their IDs, states and the
+actions stay the same, so dashboards and automations keep working. Names,
+icons and categories change with the update, also for existing installations.
+
+### Added
+
+- Offer forms for the switching times, functions and days of the schedules in
+  the actions, instead of a field for code.
+- Show the current radio duty cycle next to the option that affects it.
+- Show the level a ComfoSpot 50 runs at in sensor-controlled operation,
+  estimated from its fan speeds. The dialog of the fan marked "Off" before,
+  because there was no percentage.
+- Translate the attributes in the details of the entities.
+
+### Changed
+
+- Shorten names that were cut off and start related ones with the same word, so
+  they stand next to each other: for example all filter values.
+- Move technical values (fan speeds, filter runtime, history, weekly schedule)
+  to the diagnostics, and the absence planner to the configuration.
+- Give every setting an icon of its own, partly depending on its state.
+- Use input fields instead of sliders for durations; the names have room there,
+  and a value is not changed by accident while scrolling.
+- Word dialogs and messages more clearly, with the names Home Assistant shows.
+  The search says when no ConnectBox was found, and the pairing how much time
+  there is to press the button.
+- Show the hint of the firmware update in the language of the system.
+- Call a ConnectBox "ConnectBox Home" instead of just "Home", the name of the
+  system. A title or device name you chose is kept.
+- Disable some entities by default for new installations: the four sensor
+  indicators of a unit, country, network connection and system version.
+
+### Fixed
+
+- Do not take the confirmation of a request for an answer of the unit. The
+  indicator of 0.5.0 showed that a unit reports its values although none
+  arrived. It is now called "Readings complete" and turns off as soon as a
+  value is missing. A value that does not arrive within ten minutes is
+  requested less often.
+- Ignore blanks at the end of a room's name in the name of its device.
+
 ## [0.5.0] - 2026-12-26
 
 A rework of the integration from the ground up. Entities, their IDs, the
@@ -254,7 +297,9 @@ is published.
 - ComfoSpot 50 filter-timer reset button with gateway acknowledgements, state
   readback, and documented dashboard confirmation.
 
-[Unreleased]: https://github.com/ulub81/ha-zehnder-connectbox/compare/0.4.2...HEAD
+[Unreleased]: https://github.com/ulub81/ha-zehnder-connectbox/compare/0.6.0...HEAD
+[0.6.0]: https://github.com/ulub81/ha-zehnder-connectbox/compare/0.5.0...0.6.0
+[0.5.0]: https://github.com/ulub81/ha-zehnder-connectbox/compare/0.4.2...0.5.0
 [0.4.2]: https://github.com/ulub81/ha-zehnder-connectbox/compare/0.4.1...0.4.2
 [0.4.1]: https://github.com/ulub81/ha-zehnder-connectbox/compare/0.4.0...0.4.1
 [0.4.0]: https://github.com/ulub81/ha-zehnder-connectbox/releases/tag/0.4.0
