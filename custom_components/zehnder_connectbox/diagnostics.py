@@ -196,7 +196,7 @@ def _unit(
         "hardware_version": device.hardware_version,
         "software_version": format_version(device.software_version),
         "signal_strength": device.signal_strength,
-        "responding": device.responding,
+        "complete": device.complete,
         "values": _values(state) if state is not None else None,
         "summer_ventilation_available": device.summer_ventilation_available,
         "filter_warning": has_filter_warning(device),
@@ -242,19 +242,21 @@ def _unit(
 
 
 def _values(state: UnitState) -> dict[str, Any]:
-    """Return which values the unit answered and how current they are."""
+    """Return which values the unit sends and how current they are."""
     now = time.monotonic()
+
+    def minutes_since(moment: float | None) -> int | None:
+        return round((now - moment) / 60) if moment is not None else None
+
     return {
+        "responding": state.responding,
         "silent_rounds": state.silent_rounds,
         "values": {
             value.spec.name: {
                 "reported": value.current is not None,
-                "confirmed_minutes_ago": (
-                    round((now - value.confirmed_at) / 60)
-                    if value.confirmed_at is not None
-                    else None
-                ),
-                "refusals": value.refusals,
+                "confirmed_minutes_ago": minutes_since(value.confirmed_at),
+                "waiting_minutes": minutes_since(value.waiting_since),
+                "failures": value.failures,
                 "last_result": value.result,
             }
             for value in state.values.values()

@@ -7,6 +7,9 @@ DOMAIN: Final = "zehnder_connectbox"
 DEFAULT_NAME: Final = "Zehnder ConnectBox"
 MANUFACTURER: Final = "Zehnder"
 
+# Of the config entries. Up to 1, an entry was called like the system.
+MINOR_VERSION: Final = 2
+
 CONF_APP_ID: Final = "app_id"
 CONF_APP_UUID: Final = "app_uuid"
 CONF_CERTIFICATE_SHA256: Final = "certificate_sha256"

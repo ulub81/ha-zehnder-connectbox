@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from datetime import datetime
 
 from homeassistant.components.datetime import DateTimeEntity, DateTimeEntityDescription
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -16,8 +17,12 @@ from .helpers import utc_datetime
 
 PARALLEL_UPDATES = 0
 
-ABSENCE_START = DateTimeEntityDescription(key="absence_start")
-ABSENCE_END = DateTimeEntityDescription(key="absence_end")
+ABSENCE_START = DateTimeEntityDescription(
+    key="absence_start", entity_category=EntityCategory.CONFIG
+)
+ABSENCE_END = DateTimeEntityDescription(
+    key="absence_end", entity_category=EntityCategory.CONFIG
+)
 
 
 async def async_setup_entry(

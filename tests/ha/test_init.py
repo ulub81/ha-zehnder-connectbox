@@ -411,12 +411,38 @@ def device(hass, entry, suffix: str = "") -> dr.DeviceEntry:
     )
 
 
+@pytest.mark.parametrize(
+    ("before", "after"), [("Home", "ConnectBox Home"), ("Cellar", "Cellar")]
+)
+async def test_an_entry_of_an_earlier_version_gets_a_better_title(
+    hass, gateway, entry, before: str, after: str
+) -> None:
+    """Unless the user chose another one."""
+    hass.config_entries.async_update_entry(entry, title=before)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert (entry.title, entry.minor_version) == (after, 2)
+    assert device(hass, entry).name == after
+
+    # Afterwards, the user may choose any title.
+    hass.config_entries.async_update_entry(entry, title="Home")
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert entry.title == "Home"
+
+
 async def test_devices(hass, gateway, loaded) -> None:
     gateway_device = device(hass, loaded)
+    assert gateway_device.name == "ConnectBox Home"
     assert gateway_device.serial_number == "SERIAL-1"
     unit = device(hass, loaded, ":7")
     assert (unit.name, unit.model) == ("Office ComfoSpot 50", "ComfoSpot 50")
     assert unit.via_device_id == gateway_device.id
+
+
+async def test_a_room_name_with_blanks(hass, gateway, entry) -> None:
+    gateway.room(11).name = "Office "
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert device(hass, entry, ":7").name == "Office ComfoSpot 50"
 
 
 async def test_a_new_unit_appears_and_a_removed_one_can_be_deleted(

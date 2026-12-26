@@ -2,7 +2,8 @@
 
 It keeps the state of a system with ventilation units, applies the writes of
 the integration like the real gateway was seen to, and can misbehave: refuse
-values, block a connection after a refusal, lose answers or go offline.
+values, confirm requests whose values arrive late or never, block a connection
+after a refusal, lose answers or go offline.
 """
 
 from __future__ import annotations
@@ -116,6 +117,13 @@ class FakeUnit:
     reported: dict[ValueId, bytes] = field(default_factory=dict)
     refused: dict[ValueId, int] = field(default_factory=dict)
     silent: bool = False
+    """Whether every request is refused."""
+    unheard: set[ValueId] = field(default_factory=set)
+    """Values that never arrive, although their requests are confirmed."""
+    delay: float = 0.0
+    """Seconds until a requested value arrives."""
+    on_the_way: dict[ValueId, float] = field(default_factory=dict)
+    """Requested values and the time of their arrival."""
     readonly: set[ValueId] = field(default_factory=set)
     """Values the unit does not take over although the write is confirmed."""
     sensors: dict[int, int] = field(default_factory=lambda: {1: 213, 2: 45, 3: 640})
@@ -233,6 +241,7 @@ class FakeGateway:
         self.blocking = False
         self.locked = False
         self.ignored: set[OperationType] = set()
+        self.clock: Callable[[], float] = time.monotonic
         self.latency = 0.0
         self.connect_latency = 0.0
         self.unpaired = False
@@ -314,6 +323,7 @@ class FakeGateway:
         for room in self.rooms:
             for unit in room.units:
                 unit.reported.clear()
+                unit.on_the_way.clear()
 
     def notify(self, operation: OperationType, body: bytes = b"") -> None:
         """Send a notification to every connected client."""
@@ -381,6 +391,9 @@ class FakeGateway:
         return self.day_plans.get(plan.days[0]) if plan is not None else None
 
     def _rooms(self, _connection: FakeTransport, _body: bytes) -> bytes:
+        for room in self.rooms:
+            for unit in room.units:
+                self._deliver(unit)
         return b"".join(encode_bytes(1, room.encode()) for room in self.rooms)
 
     def _set_run_state(self, _connection: FakeTransport, body: bytes) -> bytes:
@@ -442,8 +455,20 @@ class FakeGateway:
         if result is not None:
             connection.blocked = self.blocking
             raise Refused(result)
-        unit.reported[value_id] = unit.values[value_id]
+        # The request is confirmed before the unit has answered. Until then, the
+        # gateway does not report the value any more.
+        unit.reported.pop(value_id, None)
+        if value_id not in unit.unheard:
+            unit.on_the_way.setdefault(value_id, self.clock() + unit.delay)
+            self._deliver(unit)
         return b""
+
+    def _deliver(self, unit: FakeUnit) -> None:
+        """Take over the values that arrived from a unit."""
+        for value_id, arrival in list(unit.on_the_way.items()):
+            if arrival <= self.clock():
+                del unit.on_the_way[value_id]
+                unit.reported[value_id] = unit.values[value_id]
 
     def _set_property(self, _connection: FakeTransport, body: bytes) -> bytes:
         fields = decode_fields(body)

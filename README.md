@@ -127,21 +127,22 @@ ConnectBox reports the matching data.
 
 | Entity | Home Assistant type | Function |
 | --- | --- | --- |
-| Weekly schedule / Daily schedule | Sensor | Active weekly schedule with all stored schedules, and today's daily schedule with its switching times and timed functions |
 | Active weekly schedule | Select | Makes a stored weekly schedule the active one |
+| Today's schedule | Sensor | Today's daily schedule with its switching times and timed functions as attributes |
+| Weekly schedule | Diagnostic sensor | The active weekly schedule; its attributes list all stored schedules with their names and IDs |
 | At home | Switch | Switches between at home and away while the schedule keeps running, like the house on the app's start screen; selecting a situation instead switches to the manual mode |
-| Absence planner | Switch | Saves or switches off the app's absence planner; the system runs in frost protection during the period |
-| Absence start / Absence end | Date and time | Period of the absence planner; while the planner is off, the period is kept until it is switched on |
+| Absence planner | Configuration switch | Saves or switches off the app's absence planner; the system runs in frost protection during the period |
+| Absence from / Absence until | Configuration date and time | Period of the absence planner; while the planner is off, the period is kept until it is switched on |
 | Absence running | Binary sensor | On while the absence period runs |
-| History | Sensor | Latest entry of the app's history; all returned entries are attributes |
+| Latest change | Diagnostic sensor | Latest entry of the app's history; all returned entries are attributes |
 | Radio duty cycle | Diagnostic sensor | Share of the time the ConnectBox transmits, as it logs it in its history |
 | System name | Configuration text | Name of the system, as on the app's system name and language page |
 | System language | Configuration select | German, English, French or Dutch |
 | Internet access | Configuration switch | Whether the official app may reach the ConnectBox over the internet; this integration always connects locally |
-| Users | Diagnostic sensor | Number of paired apps; their names and last connection are attributes |
-| Country, Network connection, System version | Diagnostic sensors | Values of the app's settings and service pages |
-| Firmware update | Diagnostic sensor | Whether the units are up to date or an update runs, with its progress |
+| Paired apps | Diagnostic sensor | Number of paired apps, as on the app's user page; their names and last connection are attributes |
+| Country, Network connection, System version | Diagnostic sensors | Values of the app's settings and service pages; disabled by default |
 | Firmware | Update | Installs a newer firmware package of the official app on the system (see below) |
+| Unit firmware | Diagnostic sensor | Whether the units are up to date or an update runs, with its progress |
 
 The services `zehnder_connectbox.save_day_plan`, `remove_day_plan`,
 `save_week_plan` and `remove_week_plan` add, change and remove schedules.
@@ -149,7 +150,8 @@ Schedules are referred to by name or ID; parts left out of a change stay as
 they are. A daily schedule switches between `awake`, `asleep` and `away` and
 needs a switching time at 00:00. Timed functions are `boost` (for a room whose
 unit offers it) and `summer_ventilation`. A weekly schedule lists the daily
-schedules from Monday to Sunday, or one for the whole week.
+schedules from Monday to Sunday, or one for the whole week. The editors for
+actions and automations offer forms for all of this.
 
 ```yaml
 action: zehnder_connectbox.save_day_plan
@@ -190,20 +192,16 @@ notifications and the service partner access stay in the official app.
 | --- | --- | --- |
 | Ventilation | Fan | Levels 1–4 as 25–100%, named level presets, sensor-controlled Auto where a sensor board is detected, and off where supported |
 | Extract air temperature | Sensor | Temperature of air extracted from the room; created when a usable value is reported |
-| Incoming air temperature | Sensor | Temperature of incoming outdoor air |
+| Outdoor air temperature | Sensor | Temperature of incoming outdoor air |
 | Humidity | Sensor | Relative humidity reported by the sensor board on ComfoSpot 50 and ComfoAir 70 |
-| CO2 | Sensor | CO2 concentration reported by the sensor board in ppm, a CO2 equivalent on units with a VOC board (see [Sensor boards](#sensor-boards)); on ComfoSpot 50 and ComfoAir 70 units that report it |
-| Reports values | Diagnostic binary sensor | Whether the unit answers requests for its values; the ones it does not report are listed as an attribute |
-| Extract air temperature sensor | Diagnostic binary sensor | Whether the extract-air temperature sensor is available |
-| Incoming air temperature sensor | Diagnostic binary sensor | Whether the incoming-air temperature sensor is available |
-| Humidity sensor | Diagnostic binary sensor | Whether the humidity sensor is available |
-| CO2 sensor | Diagnostic binary sensor | Whether the CO2 sensor is available |
-| Exhaust fan speed | Sensor | Exhaust fan speed in rpm |
-| Supply fan speed | Sensor | Supply fan speed in rpm |
+| CO₂ | Sensor | CO2 concentration reported by the sensor board in ppm, a CO2 equivalent on units with a VOC board (see [Sensor boards](#sensor-boards)); on ComfoSpot 50 and ComfoAir 70 units that report it |
+| Readings complete | Diagnostic binary sensor | Whether the unit sends all its values; the missing ones are listed as an attribute |
+| Extract air temperature, Outdoor air temperature, Humidity and CO₂ sensor | Diagnostic binary sensors | Whether the unit has the sensor; disabled by default |
+| Exhaust fan speed, Supply fan speed | Diagnostic sensors | Speeds of the fans in rpm |
 | Supply-only operation | Binary sensor | On while the unit runs in supply-only operation with its exhaust fan switched off; only on ComfoSpot 50 units that report it |
-| Filter runtime | Sensor | Days elapsed since the last filter reset |
-| Remaining filter runtime | Sensor | Days remaining before filter maintenance is due |
-| Maximum filter runtime | Diagnostic sensor | Configured filter maintenance interval in days |
+| Filter runtime remaining | Sensor | Days remaining before filter maintenance is due |
+| Filter runtime | Diagnostic sensor | Days elapsed since the last filter reset |
+| Filter replacement interval | Diagnostic sensor | Configured filter maintenance interval in days |
 | Filter replacement required | Diagnostic binary sensor | Indicates that filter maintenance is due |
 | Fault | Diagnostic binary sensor | Indicates a currently reported device fault |
 | Signal strength | Diagnostic sensor | Radio signal strength between the unit and ConnectBox |
@@ -214,8 +212,8 @@ notifications and the service partner access stay in the official app.
 | Fan status | Sensor | What the unit does right now (central off, standby, level 1–4, sensor mode, boost, summer ventilation), with level, situation, fan speeds, end times and fault codes as attributes |
 | Boost | Switch | Starts a boost of the unit's room for its duration or ends it early, like the app's Boost button; a boost started in the app is shown |
 | Boost duration | Configuration number | Duration of the room's boost, 15–120 minutes in steps of 15 |
-| Level 1 runtime per hour | Configuration number | Minutes per hour the unit runs in level 1 (15, 30, 45 or 60), as on the unit's page in the app |
-| Bath function, Automatic operation sensors | Diagnostic sensors | Settings the app shows read-only on the unit's page |
+| Level 1 per hour | Configuration number | Minutes per hour the unit runs in level 1 (15, 30, 45 or 60), as on the unit's page in the app |
+| Bath function, Auto controlled by | Diagnostic sensors | Settings the app shows read-only on the unit's page |
 | Error log | Diagnostic sensor | The unit's last error codes with their operating hours |
 | Room name, Room type | Configuration text and select | Name and type of the unit's room, as on the app's room page |
 | Reset filter timer | Configuration button | Resets the filter counter after filter maintenance; currently verified for ComfoSpot 50 |
@@ -243,9 +241,9 @@ Firmware and valid hardware versions are displayed in the ventilation unit's
 device information. Optional values are shown only when the connected product
 actually reports them.
 
-The four sensor-availability indicators are currently provided for the
-physically tested ComfoSpot 50 profile. They show **Available** or **Not
-available** when the ConnectBox reports a recognized status. A missing or
+The four sensor indicators are currently provided for the
+physically tested ComfoSpot 50 profile. They show **Present** or **Not
+present** when the ConnectBox reports a recognized status. A missing or
 unrecognized status leaves the indicator unavailable. A temperature entity is
 unavailable when its sensor reports that it is not available.
 
@@ -263,7 +261,7 @@ unit switches the exhaust fan back on. Home Assistant shows the operation but
 cannot switch it. The ConnectBox confirms a write of the unit's exhaust-fan
 flag, but the unit does not change.
 
-<img src="docs/images/comfospot50-entities.png" alt="ComfoSpot 50 entities in Home Assistant" width="430">
+<img src="docs/images/comfospot50-entities.png" alt="ComfoSpot 50 entities in Home Assistant" width="760">
 
 See the [screenshot gallery](docs/screenshots.md) for pairing and device views.
 
@@ -273,7 +271,7 @@ Zehnder offers three optional sensor boards for the ComfoSpot 50: humidity,
 humidity + CO2, and humidity + VOC. The ConnectBox reports the CO2 and the VOC
 board in the same way: both send their reading in ppm under the CO2 sensor
 type, and both report an available CO2 sensor. The integration therefore
-cannot tell the two boards apart and shows both readings as **CO2**.
+cannot tell the two boards apart and shows both readings as **CO₂**.
 
 On a unit with a VOC board, this value is the board's CO2 equivalent, not a
 measured CO2 concentration. Unlike a CO2 reading, it also rises with other
@@ -302,13 +300,14 @@ sensor-status properties are not requested or interpreted.
 
 CO2 and VOC boards cannot be distinguished from the reported CO2 sensor type.
 On a VOC board, the reading is a CO2 equivalent rather than a measured CO2
-concentration; both are displayed as **CO2**. A device owner confirmed the same
+concentration; both are displayed as **CO₂**. A device owner confirmed the same
 interpretation for a ComfoAir 70 with a VOC board against the official app.
 
 The preset selects sensor-controlled operation for the room's currently active
 situation, the same choice the official app offers instead of a fixed fan
-level. While it is active, the unit chooses its own fan level, so Home
-Assistant shows the preset but no percentage. Selecting a level or a
+level. While it is active, the unit chooses its own fan level and does not
+report it. Home Assistant then shows the preset and, on a ComfoSpot 50, the
+level whose fan speeds are closest to the measured ones. Selecting a level or a
 percentage returns the room to a fixed level.
 
 The gateway's **Automatic** operating mode is a separate, system-wide setting
@@ -339,11 +338,13 @@ unit adds to it, so the integration asks for as little as possible:
 The interval of two minutes can be set to 1–30 minutes under **Settings →
 Devices & services → Zehnder ConnectBox → Configure**.
 
-A unit may not provide every value. A refused value is left out and requested
+The ConnectBox confirms a request at once, but only reports the value when the
+unit has sent it. With a weak radio link, that was seen to take minutes. A value
+that is refused or does not arrive within ten minutes is left out and requested
 again after growing pauses of up to six hours, while the others stay up to
-date. The unit's **Reports values** indicator lists the missing ones. It turns
-off when a unit answers none of the requests; the unit is then asked less often
-until it does, and the Home Assistant log names it with the reason.
+date. The unit's **Readings complete** indicator then turns off and lists the
+missing ones. A unit that sends nothing at all is asked less often until it
+does, and the Home Assistant log names it.
 
 The ConnectBox keeps reporting the last value it received from a unit, for days
 if need be. A fan speed or temperature is therefore shown as unavailable when
@@ -395,10 +396,10 @@ custom repository:
 3. Wait for the short local discovery scan and select the desired ConnectBox.
 4. If discovery cannot cross your network boundary, choose manual setup and
    enter the ConnectBox address.
-5. Confirm pairing. Optionally choose the name shown for this instance in the
-   ConnectBox's paired applications; the default is **Home Assistant**.
-6. Briefly press the access-key button on the ConnectBox while its indicator
-   is blinking.
+5. Confirm the ConnectBox. Optionally choose the name of this instance in the
+   app's list of users; the default is **Home Assistant**.
+6. Within two minutes, briefly press the access-key button on the ConnectBox
+   while its indicator is blinking.
 
 The pairing name is sent during physical pairing, including reauthentication.
 Changing it for an existing entry requires pairing that instance again.
@@ -446,7 +447,7 @@ execute the reset without that dashboard confirmation.
   or control.
 - If discovery fails but routing is available, use manual setup with the
   ConnectBox IP address.
-- If values of a unit are missing, look at its **Reports values** indicator
+- If values of a unit are missing, look at its **Readings complete** indicator
   and at the radio duty cycle.
 - The gateway certificate is trusted during deliberate physical pairing and
   pinned for later connections. A certificate change is treated as a security
@@ -486,8 +487,9 @@ See the [changelog](CHANGELOG.md) for release details and upgrade notes.
 Version 0.4.0 added the remaining functions of the official app for ComfoSpot
 50 systems. Version 0.5.0 is a rework of the integration from the ground up: it
 starts faster, bridges short outages, reads the values of units that refuse
-some of them, and causes much less radio traffic. Entities and their IDs stay
-the same.
+some of them, and causes much less radio traffic. Version 0.6.0 tidies up what
+Home Assistant shows: names, order, icons, dialogs and messages. Entities and
+their IDs stay the same in both.
 
 ## Development
 

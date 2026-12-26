@@ -28,6 +28,7 @@ from .api.discovery import discover_gateways
 from .api.errors import PairingError, ProtocolError, TransportError
 from .api.models import DiscoveredGateway, PairingData
 from .api.pairing import PAIRING_NICKNAME, check_gateway_identity, pair
+from .api.status import duty_cycle
 from .const import (
     CONF_APP_ID,
     CONF_APP_UUID,
@@ -39,13 +40,16 @@ from .const import (
     DEFAULT_TELEMETRY_INTERVAL,
     DOMAIN,
     MAXIMUM_TELEMETRY_INTERVAL,
+    MINOR_VERSION,
     PAIRING_TIMEOUT,
 )
-from .coordinator import ConnectBoxConfigEntry
+from .coordinator import ConnectBoxConfigEntry, ConnectBoxCoordinator
+from .helpers import gateway_name
 
 CONF_DISCOVERED_GATEWAY = "discovered_gateway"
 CONF_PAIRING_NAME = "pairing_name"
 PAIRING_NAME_MAX_BYTES = 32
+PAIRING_MINUTES = f"{PAIRING_TIMEOUT / 60:g}"
 
 HOST_SCHEMA = vol.Schema({vol.Required(CONF_HOST): str})
 
@@ -54,6 +58,7 @@ class ZehnderConnectBoxConfigFlow(ConfigFlow, domain=DOMAIN):
     """Guide local discovery and deliberate physical pairing."""
 
     VERSION = 1
+    MINOR_VERSION = MINOR_VERSION
 
     def __init__(self) -> None:
         self._gateways: dict[str, DiscoveredGateway] = {}
@@ -180,6 +185,7 @@ class ZehnderConnectBoxConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders={
                 "name": self._selected.name or DEFAULT_NAME,
                 "host": self._selected.host,
+                "minutes": PAIRING_MINUTES,
             },
         )
 
@@ -211,6 +217,7 @@ class ZehnderConnectBoxConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_show_progress(
                 step_id="pair",
                 progress_action="pairing",
+                description_placeholders={"minutes": PAIRING_MINUTES},
                 progress_task=self._pair_task,
             )
         return self.async_show_progress_done(next_step_id="finish")
@@ -243,7 +250,7 @@ class ZehnderConnectBoxConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_abort(reason="wrong_gateway")
             return self.async_update_reload_and_abort(entry, data_updates=data)
         return self.async_create_entry(
-            title=self._selected.name or DEFAULT_NAME,
+            title=gateway_name(self._selected.name),
             data={**data, CONF_GATEWAY_UUID: str(self._selected.gateway_uuid)},
         )
 
@@ -366,4 +373,13 @@ class OptionsFlow(OptionsFlowWithReload):
                     )
                 }
             ),
+            description_placeholders={"duty_cycle": self._duty_cycle()},
         )
+
+    def _duty_cycle(self) -> str:
+        """Return how much of the radio time is used, which the interval affects."""
+        coordinator: ConnectBoxCoordinator | None = getattr(
+            self.config_entry, "runtime_data", None
+        )
+        values = duty_cycle(coordinator.data) if coordinator is not None else None
+        return f"{values[0]} %" if values is not None else "?"

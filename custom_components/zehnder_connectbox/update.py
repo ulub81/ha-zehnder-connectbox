@@ -18,6 +18,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.translation import async_get_translations
 
 from .api.firmware import (
     FIRMWARE_DIRECTORY,
@@ -81,13 +82,18 @@ class FirmwareUpdate(GatewayEntity, UpdateEntity):
         super().__init__(coordinator, description)
         # The newest package found, without its contents.
         self._package: FirmwarePackage | None = None
-        self._rejected: list[str] = []
+        self._rejected: dict[str, str] = {}
+        """Files that are no valid package, and why."""
+        self._texts: dict[str, str] = {}
         self._uploaded: int | None = None
         """Uploaded share in percent while an upload is running."""
 
     async def async_added_to_hass(self) -> None:
         """Look for packages now and every few minutes."""
         await super().async_added_to_hass()
+        self._texts = await async_get_translations(
+            self.hass, self.hass.config.language, "common", {DOMAIN}
+        )
         await self._async_scan()
         self.async_on_remove(
             async_track_time_interval(
@@ -140,17 +146,21 @@ class FirmwareUpdate(GatewayEntity, UpdateEntity):
 
     @property
     def release_summary(self) -> str:
-        """Say where packages are looked for and what was left out."""
+        """Say where packages are looked for and what was left out.
+
+        Home Assistant does not translate this text, so it comes in the language
+        of the system.
+        """
         lines = [
-            f"Package found: {self._package.path.name}"
+            self._text("firmware_found", file=self._package.path.name)
             if self._package is not None
-            else (
-                "Copy the firmware package of the official app (Gateway-x.y.z.fw) "
-                f"into the folder {FIRMWARE_DIRECTORY} of the configuration."
-            )
+            else self._text("firmware_copy", folder=FIRMWARE_DIRECTORY)
         ]
-        lines.extend(f"Left out: {item}" for item in self._rejected)
+        lines += [self._text("firmware_left_out", file=name) for name in self._rejected]
         return "\n".join(lines)[:255]
+
+    def _text(self, key: str, **values: str) -> str:
+        return self._texts.get(f"component.{DOMAIN}.common.{key}", "").format(**values)
 
     @property
     def in_progress(self) -> bool:
@@ -170,10 +180,11 @@ class FirmwareUpdate(GatewayEntity, UpdateEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return the file name of the package that was found."""
+        """Return the file name of the package that was found, and the others."""
         return {
             "package": self._package.path.name if self._package else None,
             "folder": FIRMWARE_DIRECTORY,
+            "left_out": self._rejected,
         }
 
     async def async_install(

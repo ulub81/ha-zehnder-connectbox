@@ -114,6 +114,13 @@ SENSOR_TYPE_CO2 = 3
 KNOWN_SENSOR_TYPES = (SENSOR_TYPE_TEMPERATURE, SENSOR_TYPE_HUMIDITY, SENSOR_TYPE_CO2)
 
 FAN_SPECS = (EXHAUST_FAN_SPEED, SUPPLY_FAN_SPEED)
+# Speeds of a ComfoSpot 50 in levels 1 to 4 in rpm. Levels 1 and 4 were read from
+# several units; the others lie between them like the air volumes of the levels
+# in the data sheets (15, 25, 40 and 50 to 55 m³/h).
+COMFOSPOT_50_SPEEDS = (
+    (EXHAUST_FAN_SPEED, (1030, 1510, 2240, 2840)),
+    (SUPPLY_FAN_SPEED, (870, 1210, 1740, 2160)),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -363,6 +370,23 @@ def supply_only_operation(device: AttachedDevice) -> bool | None:
     if value == 1:
         return False
     return None
+
+
+def running_level(device: AttachedDevice) -> int | None:
+    """Return the level whose fan speeds are closest to the measured ones.
+
+    A unit in sensor-controlled operation does not report its level. One of its
+    fans may be slowed down or switched off, for example in supply-only
+    operation, so the higher level counts.
+    """
+    if not settings_verified(device):
+        return None
+    levels = [
+        1 + min(range(4), key=lambda index: abs(speeds[index] - speed))
+        for spec, speeds in COMFOSPOT_50_SPEEDS
+        if (speed := spec.value(device))
+    ]
+    return max(levels, default=None)
 
 
 def summer_ventilation_role(device: AttachedDevice) -> str | None:

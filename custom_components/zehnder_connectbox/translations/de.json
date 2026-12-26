@@ -1,75 +1,85 @@
 {
   "config": {
     "abort": {
-      "already_configured": "Diese ConnectBox ist bereits konfiguriert.",
+      "already_configured": "Diese ConnectBox ist bereits eingerichtet.",
       "discovery_failed": "Die ausgewählte ConnectBox ist nicht mehr erreichbar.",
-      "pairing_failed": "Die Kopplung mit der ConnectBox konnte nicht abgeschlossen werden.",
-      "wrong_gateway": "Diese ConnectBox gehört nicht zum vorhandenen Integrationseintrag.",
-      "reauth_successful": "Die ConnectBox wurde erneut gekoppelt.",
-      "reconfigure_successful": "Die Adresse der ConnectBox wurde geändert."
+      "pairing_failed": "Die Kopplung mit der ConnectBox wurde nicht abgeschlossen.",
+      "wrong_gateway": "Das ist nicht die ConnectBox, die hier eingerichtet ist.",
+      "reauth_successful": "Die ConnectBox ist wieder gekoppelt.",
+      "reconfigure_successful": "Die neue Adresse ist gespeichert."
     },
     "error": {
       "cannot_connect": "Unter dieser Adresse hat keine ConnectBox geantwortet.",
-      "invalid_pairing_name": "Gib einen Namen mit 1 bis 32 UTF-8-Bytes ein.",
-      "pairing_failed": "Die Kopplung konnte nicht abgeschlossen werden. Versuche es erneut und drücke kurz die Zugriffstaste der ConnectBox, während die Anzeige blinkt.",
-      "wrong_gateway": "Unter dieser Adresse befindet sich eine andere ConnectBox.",
-      "cannot_verify_gateway": "Die Identität der ConnectBox unter dieser Adresse konnte nicht bestätigt werden."
+      "invalid_pairing_name": "Der Name muss 1 bis 32 Zeichen lang sein. Umlaute zählen doppelt.",
+      "pairing_failed": "Die Zugriffstaste wurde nicht rechtzeitig gedrückt, oder die Verbindung ist abgebrochen.",
+      "wrong_gateway": "Unter dieser Adresse antwortet eine andere ConnectBox.",
+      "cannot_verify_gateway": "Unter dieser Adresse konnte deine ConnectBox nicht bestätigt werden."
     },
     "progress": {
-      "pairing": "Die Kopplung läuft. Drücke kurz die Zugriffstaste der ConnectBox, während die Anzeige blinkt."
+      "pairing": "Drücke jetzt kurz die Zugriffstaste an der ConnectBox, solange ihre Anzeige blinkt.\n\nHome Assistant wartet darauf bis zu {minutes} Minuten."
     },
     "step": {
       "user": {
+        "title": "Keine neue ConnectBox gefunden",
+        "description": "Im lokalen Netzwerk hat sich keine ConnectBox gemeldet, die noch nicht eingerichtet ist. Prüfe, ob sie eingeschaltet ist und im selben Netzwerk hängt wie Home Assistant.",
         "menu_options": {
-          "manual": "Adresse manuell eingeben",
-          "retry": "Erneut suchen"
-        },
-        "title": "ConnectBox suchen"
+          "manual": "Adresse eingeben",
+          "retry": "Noch einmal suchen"
+        }
       },
       "select": {
+        "title": "ConnectBox auswählen",
+        "description": "Es wurden mehrere ConnectBoxen gefunden. Welche möchtest du hinzufügen?",
         "data": {
           "discovered_gateway": "ConnectBox"
-        },
-        "description": "Wähle die ConnectBox aus, die hinzugefügt werden soll.",
-        "title": "ConnectBox auswählen"
+        }
       },
       "manual": {
+        "title": "Adresse eingeben",
+        "description": "Unter welcher Adresse ist die ConnectBox im lokalen Netzwerk erreichbar?",
         "data": {
           "host": "IP-Adresse oder Hostname"
         },
-        "description": "Gib eine Adresse im selben lokalen Netzwerk ein.",
-        "title": "Manuell verbinden"
+        "data_description": {
+          "host": "Zum Beispiel 192.168.1.50. Du findest sie in der Geräteliste deines Routers."
+        }
       },
       "confirm": {
+        "title": "ConnectBox hinzufügen",
+        "description": "Gefunden: **{name}** ({host})\n\nGeh am besten zur ConnectBox, bevor du fortfährst. Du hast danach {minutes} Minuten Zeit, dort kurz die Zugriffstaste zu drücken. Damit erlaubst du Home Assistant den Zugriff.",
         "data": {
-          "pairing_name": "Name auf der ConnectBox"
+          "pairing_name": "Name von Home Assistant"
         },
         "data_description": {
-          "pairing_name": "Name dieser Home-Assistant-Instanz in der Liste der gekoppelten Anwendungen auf der ConnectBox."
-        },
-        "description": "{name} unter {host} hinzufügen? Im nächsten Schritt wird Home Assistant lokal mit diesem Gateway gekoppelt.",
-        "title": "ConnectBox bestätigen"
+          "pairing_name": "So erscheint Home Assistant in der Zehnder-App in der Liste der Benutzer."
+        }
       },
       "pair": {
         "title": "ConnectBox koppeln"
       },
       "pair_failed": {
-        "description": "Wähle Absenden, um die Kopplung erneut zu versuchen.",
-        "title": "Kopplung nicht abgeschlossen"
+        "title": "Kopplung nicht abgeschlossen",
+        "description": "Versuche es noch einmal: Bestätige und drücke dann kurz die Zugriffstaste, solange die Anzeige der ConnectBox blinkt."
       },
       "reconfigure": {
+        "title": "Adresse der ConnectBox ändern",
+        "description": "Trage die neue Adresse ein, wenn die ConnectBox eine andere bekommen hat. Kopplung, Geräte und Entitäten bleiben erhalten.",
         "data": {
           "host": "IP-Adresse oder Hostname"
         },
-        "description": "Aktualisiere die lokale Adresse dieser ConnectBox. Ihre Identität und das vertrauenswürdige Zertifikat müssen unverändert bleiben.",
-        "title": "ConnectBox neu konfigurieren"
+        "data_description": {
+          "host": "Es muss dieselbe ConnectBox sein."
+        }
       },
       "reauth_confirm": {
         "title": "ConnectBox erneut koppeln",
-        "description": "Das gespeicherte Zertifikat stimmt nicht mehr mit der ConnectBox überein. Bestätige nur, wenn du diese Änderung erwartest, zum Beispiel nach einem Zurücksetzen des Gateways. Im nächsten Schritt musst du die Kopplung an derselben ConnectBox per Tastendruck bestätigen. Geräte und Entitäten bleiben erhalten.",
+        "description": "Die ConnectBox weist sich anders aus als bei der Einrichtung. Das passiert zum Beispiel, wenn sie zurückgesetzt wurde. Fahre nur fort, wenn du das erwartest.\n\nDanach drückst du an der ConnectBox kurz die Zugriffstaste. Geräte und Entitäten bleiben erhalten.",
         "data": {
           "host": "IP-Adresse oder Hostname",
-          "pairing_name": "Name auf der ConnectBox"
+          "pairing_name": "Name von Home Assistant"
+        },
+        "data_description": {
+          "pairing_name": "So erscheint Home Assistant in der Zehnder-App in der Liste der Benutzer."
         }
       }
     }
@@ -77,16 +87,21 @@
   "options": {
     "step": {
       "init": {
-        "title": "Messwerte",
-        "description": "Drehzahlen und Temperaturen holt die ConnectBox per Funk von den Lüftungsgeräten. Lüfterstufe, Luftfeuchtigkeit, CO₂ und Störungen sind nicht betroffen, denn sie melden die Geräte von selbst.",
+        "title": "Messwerte abfragen",
+        "description": "Drehzahlen und Temperaturen holt die ConnectBox per Funk von den Lüftungsgeräten. Stufe, Luftfeuchtigkeit, CO₂ und Störungen melden die Geräte von selbst, sie hängen nicht von dieser Einstellung ab.",
         "data": {
-          "telemetry_interval": "Abstand"
+          "telemetry_interval": "Abfragen alle"
         },
         "data_description": {
-          "telemetry_interval": "Ein kürzerer Abstand braucht mehr von der begrenzten Funkzeit, siehe Sensor Funk-Auslastung."
+          "telemetry_interval": "Kürzer heißt aktueller, belegt aber mehr Funkzeit. Funkauslastung zurzeit: {duty_cycle}"
         }
       }
     }
+  },
+  "common": {
+    "firmware_copy": "Für ein Update die Datei Gateway-x.y.z.fw aus der Zehnder-App in den Ordner {folder} der Home-Assistant-Konfiguration kopieren.",
+    "firmware_found": "Gefundene Datei: {file}",
+    "firmware_left_out": "Nicht verwendbar: {file}"
   },
   "entity": {
     "button": {
@@ -114,45 +129,73 @@
         }
       },
       "extract_air_sensor_available": {
-        "name": "Ablufttemperatursensor",
+        "name": "Sensor Abluft",
         "state": {
-          "off": "Nicht verfügbar",
-          "on": "Verfügbar"
+          "off": "Nicht vorhanden",
+          "on": "Vorhanden"
         }
       },
       "incoming_air_sensor_available": {
-        "name": "Außenlufttemperatursensor",
+        "name": "Sensor Außenluft",
         "state": {
-          "off": "Nicht verfügbar",
-          "on": "Verfügbar"
+          "off": "Nicht vorhanden",
+          "on": "Vorhanden"
         }
       },
       "humidity_sensor_available": {
-        "name": "Feuchtesensor",
+        "name": "Sensor Luftfeuchte",
         "state": {
-          "off": "Nicht verfügbar",
-          "on": "Verfügbar"
+          "off": "Nicht vorhanden",
+          "on": "Vorhanden"
         }
       },
       "co2_sensor_available": {
-        "name": "CO₂-Sensor",
+        "name": "Sensor CO₂",
         "state": {
-          "off": "Nicht verfügbar",
-          "on": "Verfügbar"
+          "off": "Nicht vorhanden",
+          "on": "Vorhanden"
         }
       },
       "absence_active": {
-        "name": "Abwesenheit läuft"
+        "name": "Abwesenheit läuft",
+        "state": {
+          "off": "Nein",
+          "on": "Ja"
+        }
       },
-      "responding": {
-        "name": "Liefert Messwerte",
+      "readings_complete": {
+        "name": "Messwerte vollständig",
         "state": {
           "off": "Nein",
           "on": "Ja"
         },
         "state_attributes": {
           "missing_values": {
-            "name": "Fehlende Werte"
+            "name": "Fehlende Werte",
+            "state": {
+              "extract_air_temperature": "Ablufttemperatur",
+              "incoming_air_temperature": "Außenlufttemperatur",
+              "extract_air_sensor": "Sensor Abluft",
+              "incoming_air_sensor": "Sensor Außenluft",
+              "humidity_sensor": "Sensor Luftfeuchte",
+              "co2_sensor": "Sensor CO₂",
+              "exhaust_fan_speed": "Lüfterdrehzahl Fortluft",
+              "supply_fan_speed": "Lüfterdrehzahl Zuluft",
+              "exhaust_fan_enabled": "Zuluftbetrieb",
+              "filter_runtime": "Filterlaufzeit",
+              "filter_remaining": "Filterrestlaufzeit",
+              "filter_maximum": "Filterwechselintervall",
+              "level_one_runtime": "Stufe 1 je Stunde",
+              "bath_function": "Badfunktion",
+              "summer_ventilation_role": "Rolle bei Sommerlüftung",
+              "automatic_sensors": "Auto regelt nach",
+              "error_code_1": "Fehlerprotokoll 1",
+              "error_code_2": "Fehlerprotokoll 2",
+              "error_code_3": "Fehlerprotokoll 3",
+              "error_hours_1": "Fehlerprotokoll 1 (Stunden)",
+              "error_hours_2": "Fehlerprotokoll 2 (Stunden)",
+              "error_hours_3": "Fehlerprotokoll 3 (Stunden)"
+            }
           }
         }
       }
@@ -162,12 +205,13 @@
         "name": "Lüftung",
         "state_attributes": {
           "preset_mode": {
+            "name": "Stufe",
             "state": {
               "level_1": "Stufe 1",
               "level_2": "Stufe 2",
               "level_3": "Stufe 3",
               "level_4": "Stufe 4",
-              "auto": "Automatik (Sensor)"
+              "auto": "Auto (Sensor)"
             }
           }
         }
@@ -191,7 +235,7 @@
           "level_2": "Stufe 2",
           "level_3": "Stufe 3",
           "level_4": "Stufe 4",
-          "auto": "Automatik (Sensor)"
+          "auto": "Auto (Sensor)"
         }
       },
       "situation_level_asleep": {
@@ -202,7 +246,7 @@
           "level_2": "Stufe 2",
           "level_3": "Stufe 3",
           "level_4": "Stufe 4",
-          "auto": "Automatik (Sensor)"
+          "auto": "Auto (Sensor)"
         }
       },
       "situation_level_away": {
@@ -213,7 +257,7 @@
           "level_2": "Stufe 2",
           "level_3": "Stufe 3",
           "level_4": "Stufe 4",
-          "auto": "Automatik (Sensor)"
+          "auto": "Auto (Sensor)"
         }
       },
       "situation_level_antifreeze": {
@@ -224,7 +268,7 @@
           "level_2": "Stufe 2",
           "level_3": "Stufe 3",
           "level_4": "Stufe 4",
-          "auto": "Automatik (Sensor)"
+          "auto": "Auto (Sensor)"
         }
       },
       "situation": {
@@ -238,7 +282,7 @@
         }
       },
       "summer_ventilation_role": {
-        "name": "Rolle Sommerlüftung",
+        "name": "Rolle bei Sommerlüftung",
         "state": {
           "supply_and_exhaust": "Zu- und Abluft",
           "supply": "Zuluft",
@@ -249,7 +293,7 @@
         "name": "Aktiver Wochenplan"
       },
       "system_language": {
-        "name": "System-Sprache",
+        "name": "Systemsprache",
         "state": {
           "german": "Deutsch",
           "english": "Englisch",
@@ -276,16 +320,16 @@
     },
     "sensor": {
       "exhaust_fan_speed": {
-        "name": "Fortluftlüfter-Drehzahl"
+        "name": "Lüfterdrehzahl Fortluft"
       },
       "extract_air_temperature": {
         "name": "Ablufttemperatur"
       },
       "filter_maximum": {
-        "name": "Maximale Filterlaufzeit"
+        "name": "Filterwechselintervall"
       },
       "filter_remaining": {
-        "name": "Verbleibende Filterlaufzeit"
+        "name": "Filterrestlaufzeit"
       },
       "filter_runtime": {
         "name": "Filterlaufzeit"
@@ -294,7 +338,7 @@
         "name": "Außenlufttemperatur"
       },
       "supply_fan_speed": {
-        "name": "Zuluftlüfter-Drehzahl"
+        "name": "Lüfterdrehzahl Zuluft"
       },
       "signal_strength": {
         "name": "Signalstärke"
@@ -312,7 +356,7 @@
         "name": "Stoßlüftung bis"
       },
       "summer_ventilation_role": {
-        "name": "Rolle Sommerlüftung",
+        "name": "Rolle bei Sommerlüftung",
         "state": {
           "supply_and_exhaust": "Zu- und Abluft",
           "supply": "Zuluft",
@@ -328,7 +372,7 @@
           "level_2": "Stufe 2",
           "level_3": "Stufe 3",
           "level_4": "Stufe 4",
-          "auto": "Automatik (Sensor)",
+          "auto": "Auto (Sensor)",
           "boost": "Stoßlüftung",
           "summer_ventilation": "Sommerlüftung"
         },
@@ -347,10 +391,10 @@
             }
           },
           "supply_fan_speed": {
-            "name": "Zuluftlüfter-Drehzahl"
+            "name": "Lüfterdrehzahl Zuluft"
           },
           "exhaust_fan_speed": {
-            "name": "Fortluftlüfter-Drehzahl"
+            "name": "Lüfterdrehzahl Fortluft"
           },
           "supply_only": {
             "name": "Zuluftbetrieb",
@@ -385,31 +429,88 @@
         }
       },
       "automatic_sensors": {
-        "name": "Betriebs-Modus Automatik",
+        "name": "Auto regelt nach",
         "state": {
           "humidity": "Feuchte",
-          "air_quality": "Luftqualität",
-          "both": "Beide"
+          "air_quality": "CO₂",
+          "both": "Feuchte und CO₂"
         }
       },
       "error_log": {
-        "name": "Fehlerprotokoll"
+        "name": "Fehlerprotokoll",
+        "state_attributes": {
+          "entries": {
+            "name": "Einträge"
+          }
+        }
       },
       "day_plan": {
-        "name": "Tagesplan"
+        "name": "Tagesplan heute",
+        "state_attributes": {
+          "day_plan": {
+            "name": "ID des Tagesplans"
+          },
+          "week_plan": {
+            "name": "ID des Wochenplans"
+          },
+          "slots": {
+            "name": "Schaltzeiten"
+          },
+          "functions": {
+            "name": "Funktionen"
+          }
+        }
       },
       "week_plan": {
-        "name": "Wochenplan"
+        "name": "Wochenplan",
+        "state_attributes": {
+          "week_plan": {
+            "name": "ID des Wochenplans"
+          },
+          "days": {
+            "name": "Montag bis Sonntag"
+          },
+          "week_plans": {
+            "name": "Alle Wochenpläne"
+          },
+          "day_plans": {
+            "name": "Alle Tagespläne"
+          }
+        }
       },
       "history": {
-        "name": "Verlauf"
+        "name": "Letzte Änderung",
+        "state_attributes": {
+          "by": {
+            "name": "Von"
+          },
+          "time": {
+            "name": "Zeitpunkt"
+          },
+          "entries": {
+            "name": "Alle Einträge"
+          }
+        }
       },
       "radio_duty_cycle": {
-        "name": "Funk-Auslastung"
+        "name": "Funkauslastung",
+        "state_attributes": {
+          "last_24_hours": {
+            "name": "Letzte 24 Stunden"
+          },
+          "maximum": {
+            "name": "Höchstwert"
+          }
+        }
       },
       "users": {
-        "name": "Benutzer",
-        "unit_of_measurement": "Benutzer"
+        "name": "Gekoppelte Apps",
+        "unit_of_measurement": "Apps",
+        "state_attributes": {
+          "users": {
+            "name": "Apps"
+          }
+        }
       },
       "country": {
         "name": "Land",
@@ -424,6 +525,11 @@
           "switzerland": "Schweiz",
           "austria": "Österreich",
           "belgium": "Belgien"
+        },
+        "state_attributes": {
+          "time_zone": {
+            "name": "Zeitzone"
+          }
         }
       },
       "network_connection": {
@@ -438,11 +544,28 @@
         "name": "Systemversion"
       },
       "firmware_update": {
-        "name": "Firmware-Update",
+        "name": "Firmware der Geräte",
         "state": {
           "up_to_date": "Aktuell",
           "updating": "Wird aktualisiert",
           "queued": "In Warteschlange"
+        },
+        "state_attributes": {
+          "updating": {
+            "name": "Wird aktualisiert"
+          },
+          "progress": {
+            "name": "Fortschritt"
+          },
+          "remaining_minutes": {
+            "name": "Verbleibende Minuten"
+          },
+          "up_to_date": {
+            "name": "Aktuell"
+          },
+          "queued": {
+            "name": "In Warteschlange"
+          }
         }
       }
     },
@@ -451,16 +574,47 @@
         "name": "Zentrale Lüftung"
       },
       "summer_ventilation": {
-        "name": "Sommerlüftung"
+        "name": "Sommerlüftung",
+        "state_attributes": {
+          "duration_hours": {
+            "name": "Dauer in Stunden"
+          },
+          "ends_at": {
+            "name": "Ende"
+          }
+        }
       },
       "summer_ventilation_enabled": {
         "name": "Sommerlüftung freigeben"
       },
       "boost": {
-        "name": "Stoßlüftung"
+        "name": "Stoßlüftung",
+        "state_attributes": {
+          "duration_minutes": {
+            "name": "Dauer in Minuten"
+          },
+          "ends_at": {
+            "name": "Ende"
+          }
+        }
       },
       "absence_planner": {
-        "name": "Abwesenheitsplaner"
+        "name": "Abwesenheitsplaner",
+        "state_attributes": {
+          "starts_at": {
+            "name": "Beginn"
+          },
+          "ends_at": {
+            "name": "Ende"
+          },
+          "active": {
+            "name": "Läuft gerade",
+            "state": {
+              "true": "Ja",
+              "false": "Nein"
+            }
+          }
+        }
       },
       "remote_access": {
         "name": "Zugriff über Internet"
@@ -488,7 +642,7 @@
         "name": "Stoßlüftungsdauer"
       },
       "level_one_runtime": {
-        "name": "Betriebszeit Lüfterstufe 1/Stunde"
+        "name": "Stufe 1 je Stunde"
       }
     },
     "datetime": {
@@ -515,112 +669,112 @@
   },
   "exceptions": {
     "certificate_changed": {
-      "message": "Das Zertifikat der ConnectBox hat sich geändert. Öffne die Integration und bestätige die erneute Kopplung nur, wenn du die Änderung erwartest."
+      "message": "Die ConnectBox weist sich anders aus als bei der Einrichtung. Öffne die Integration und koppele sie nur dann neu, wenn du das erwartest."
     },
     "summer_not_supported": {
       "message": "Die angeschlossenen Geräte unterstützen keine Sommerlüftung."
     },
     "summer_disabled": {
-      "message": "Aktiviere die Sommerlüftungsfunktion in den Einstellungen oder in der Zehnder-App, bevor du ein Intervall startest."
+      "message": "Schalte zuerst „Sommerlüftung freigeben“ ein oder erlaube die Sommerlüftung in der Zehnder-App."
     },
     "summer_duration_unavailable": {
-      "message": "Die ConnectBox meldet keine gültige Sommerlüftungsdauer. Aktualisiere die Integration und prüfe die Einstellungen in der App."
+      "message": "Die ConnectBox meldet keine gültige Dauer der Sommerlüftung. Prüfe die Einstellung in der Zehnder-App."
     },
     "summer_mode_unavailable": {
-      "message": "Sommerlüftung ist nur im automatischen oder manuellen Betrieb verfügbar."
+      "message": "Die Sommerlüftung gibt es nur im Betriebsmodus Automatik oder Manuell."
     },
     "situation_unavailable": {
-      "message": "Die aktuelle Situation erlaubt diese Änderung nicht. Wähle zuerst Zu Hause oder Abwesend."
+      "message": "In der aktuellen Situation geht das nicht. Wähle zuerst Daheim oder Abwesend."
     },
     "summer_state_unavailable": {
-      "message": "Der aktuelle Sommerlüftungsstatus ist unbekannt. Aktualisiere die Integration vor einem erneuten Versuch."
+      "message": "Es ist nicht bekannt, ob die Sommerlüftung läuft. Lade die Integration neu und versuche es noch einmal."
     },
     "invalid_summer_configuration": {
-      "message": "Gib eine gültige Einstellung für die Sommerlüftungsfunktion oder ihre Dauer an."
+      "message": "Gib an, ob die Sommerlüftung erlaubt ist oder wie lange sie dauert."
     },
     "invalid_summer_duration": {
-      "message": "Wähle für die Sommerlüftungsdauer eine ganze Stundenzahl zwischen 1 und 24."
+      "message": "Die Sommerlüftung kann 1 bis 24 Stunden dauern, nur in ganzen Stunden."
     },
     "summer_settings_unavailable": {
-      "message": "Die Sommerlüftungseinstellungen sind von der ConnectBox nicht verfügbar."
+      "message": "Die ConnectBox meldet ihre Einstellungen zur Sommerlüftung nicht."
     },
     "summer_running": {
-      "message": "Beende das Sommerlüftungsintervall, bevor du seine Einstellungen änderst."
+      "message": "Beende zuerst die laufende Sommerlüftung."
     },
     "invalid_level": {
-      "message": "Wähle eine Lüfterstufe zwischen 0 und 4 oder Auto, sofern unterstützt."
+      "message": "Wähle eine Stufe von 0 bis 4 oder Auto (Sensor)."
     },
     "level_zero_unsupported": {
-      "message": "Dieses Lüftungsgerät unterstützt keine Stufe 0. Verwende stattdessen den zentralen Standby."
+      "message": "Dieses Lüftungsgerät lässt sich nicht einzeln abschalten. Schalte stattdessen die zentrale Lüftung aus."
     },
     "sensor_board_unavailable": {
-      "message": "Auto erfordert eine gemeldete Sensorplatine oder eine bereits sensorgetriebene Raumeinstellung."
+      "message": "Auto (Sensor) gibt es nur bei Lüftungsgeräten mit Sensorplatine."
     },
     "situation_not_configured": {
-      "message": "Der Raum meldet keine Stufeneinstellung für diese Situation."
+      "message": "Für diese Situation meldet der Raum keine Stufe."
     },
     "situation_not_selectable": {
-      "message": "Es können nur die Situationen Zu Hause und Abwesend ausgewählt werden."
+      "message": "Auswählen lassen sich nur Daheim und Abwesend. Schlafen und Frostschutz schaltet der Zeitplan oder der Betriebsmodus."
     },
     "device_unavailable": {
-      "message": "Das Lüftungsgerät ist nicht mehr verfügbar. Aktualisiere die Integration."
+      "message": "Dieses Lüftungsgerät ist nicht mehr mit der ConnectBox verbunden."
     },
     "room_unavailable": {
-      "message": "Der Raum ist nicht mehr verfügbar. Aktualisiere die Integration."
+      "message": "Diesen Raum gibt es auf der ConnectBox nicht mehr."
     },
     "filter_reset_unsupported": {
-      "message": "Das Zurücksetzen des Filtertimers wird für dieses Lüftungsgerät nicht unterstützt."
+      "message": "Bei diesem Lüftungsgerät lässt sich der Filtertimer nicht zurücksetzen."
     },
     "filter_runtime_unavailable": {
-      "message": "Die Filterlaufzeit ist nicht verfügbar. Warte auf aktualisierte Messwerte, bevor du den Filtertimer zurücksetzt."
+      "message": "Das Lüftungsgerät meldet seine Filterlaufzeit gerade nicht. Versuche es später noch einmal."
     },
     "invalid_summer_role": {
-      "message": "Wähle als Rolle für die Sommerlüftung Zu- und Abluft, Zuluft oder Abluft."
+      "message": "Wähle Zu- und Abluft, Zuluft oder Abluft."
     },
     "summer_role_interval_active": {
-      "message": "Die Rolle für die Sommerlüftung kann nicht geändert werden, solange ein Sommerlüftungsintervall läuft."
+      "message": "Beende zuerst die laufende Sommerlüftung. Vorher lässt sich die Rolle nicht ändern."
     },
     "summer_role_unsupported": {
-      "message": "Das Ändern der Rolle für die Sommerlüftung wird für dieses Lüftungsgerät nicht unterstützt."
+      "message": "Bei diesem Lüftungsgerät lässt sich die Rolle bei Sommerlüftung nicht ändern."
     },
     "summer_role_unavailable": {
-      "message": "Das Lüftungsgerät meldet seine Rolle für die Sommerlüftung derzeit nicht."
+      "message": "Das Lüftungsgerät meldet seine Rolle bei Sommerlüftung gerade nicht."
     },
     "invalid_boost_duration": {
-      "message": "Wähle für die Stoßlüftungsdauer einen Wert zwischen 15 und 120 Minuten in 15-Minuten-Schritten."
+      "message": "Die Stoßlüftung kann 15 bis 120 Minuten dauern, in Schritten von 15 Minuten."
     },
     "boost_active": {
-      "message": "Die Stoßlüftungsdauer kann nicht geändert werden, solange eine Stoßlüftung läuft."
+      "message": "Beende zuerst die laufende Stoßlüftung. Vorher lässt sich ihre Dauer nicht ändern."
     },
     "boost_unsupported": {
-      "message": "Die Stoßlüftung ist für diesen Raum nicht verfügbar."
+      "message": "In diesem Raum gibt es keine Stoßlüftung."
     },
     "boost_mode_unavailable": {
-      "message": "Eine Stoßlüftung kann nur im automatischen oder manuellen Betrieb gestartet werden."
+      "message": "Eine Stoßlüftung startet nur im Betriebsmodus Automatik oder Manuell."
     },
     "boost_duration_unavailable": {
       "message": "Der Raum meldet keine gültige Stoßlüftungsdauer."
     },
     "invalid_level_one_runtime": {
-      "message": "Wähle für die Betriebszeit der Lüfterstufe 1 pro Stunde 15, 30, 45 oder 60 Minuten."
+      "message": "Stufe 1 kann je Stunde 15, 30, 45 oder 60 Minuten laufen."
     },
     "level_one_runtime_unsupported": {
-      "message": "Das Ändern der Betriebszeit der Lüfterstufe 1 wird für dieses Lüftungsgerät nicht unterstützt."
+      "message": "Bei diesem Lüftungsgerät lässt sich die Laufzeit der Stufe 1 nicht ändern."
     },
     "level_one_runtime_unavailable": {
-      "message": "Das Lüftungsgerät meldet die Betriebszeit der Lüfterstufe 1 derzeit nicht."
+      "message": "Das Lüftungsgerät meldet die Laufzeit der Stufe 1 gerade nicht."
     },
     "command_rejected": {
-      "message": "Die ConnectBox hat den Befehl abgelehnt. Prüfe den Betriebszustand und die Einstellungen in der App."
+      "message": "Die ConnectBox hat das abgelehnt. Prüfe Betriebsmodus und Einstellungen in der Zehnder-App."
     },
     "command_failed": {
-      "message": "Die ConnectBox hat die Änderung nicht gültig bestätigt. Prüfe den tatsächlichen Gerätezustand vor einem erneuten Versuch."
+      "message": "Die ConnectBox hat die Änderung nicht bestätigt. Prüfe erst, wie das Gerät steht, bevor du es noch einmal versuchst."
     },
     "cannot_connect": {
-      "message": "Die Kommunikation mit der ConnectBox ist fehlgeschlagen. Prüfe die Verbindung und den tatsächlichen Gerätezustand vor einem erneuten Versuch."
+      "message": "Die ConnectBox antwortet gerade nicht. Prüfe erst, wie das Gerät steht, bevor du es noch einmal versuchst."
     },
     "week_plan_unknown": {
-      "message": "Die ConnectBox kennt diesen Wochenplan nicht. Aktualisiere die Integration."
+      "message": "Diesen Wochenplan gibt es auf der ConnectBox nicht mehr."
     },
     "absence_period_missing": {
       "message": "Lege zuerst Beginn und Ende der Abwesenheit fest."
@@ -635,7 +789,7 @@
       "message": "Eine andere App bearbeitet diesen Plan gerade. Versuche es erneut, sobald er dort gespeichert ist."
     },
     "plan_unknown": {
-      "message": "Die ConnectBox kennt diesen Plan nicht. Gib Namen oder ID eines Plans an, wie sie der Wochenplan-Sensor zeigt."
+      "message": "Diesen Plan gibt es auf der ConnectBox nicht. Namen und IDs aller Pläne zeigt der Sensor „Wochenplan“ in seinen Attributen."
     },
     "plan_ambiguous": {
       "message": "Mehrere Pläne haben diesen Namen. Gib stattdessen die ID des Plans an."
@@ -647,7 +801,7 @@
       "message": "Ein Wochenplan verwendet diesen Tagesplan noch. Ändere zuerst den Wochenplan."
     },
     "schedules_unavailable": {
-      "message": "Die Pläne liegen von der ConnectBox noch nicht vor. Versuche es nach der nächsten Aktualisierung erneut."
+      "message": "Die Zeitpläne sind noch nicht geladen. Versuche es in einer Minute noch einmal."
     },
     "day_plan_incomplete": {
       "message": "Ein neuer Tagesplan braucht einen Namen und seine Schaltzeiten."
@@ -656,31 +810,31 @@
       "message": "Ein neuer Wochenplan braucht einen Namen und seine Tagespläne."
     },
     "invalid_day_plan_slots": {
-      "message": "Ein Tagesplan braucht Schaltzeiten innerhalb des Tages, jede nur einmal, eine davon um 00:00."
+      "message": "Jede Schaltzeit darf nur einmal vorkommen, und eine muss um 00:00 Uhr liegen."
     },
     "invalid_week_plan_days": {
-      "message": "Gib für jeden Tag einen Tagesplan an oder einen für die ganze Woche."
+      "message": "Gib sieben Tagespläne an, von Montag bis Sonntag, oder einen für die ganze Woche."
     },
     "function_room_invalid": {
-      "message": "Eine Stoßlüftung braucht einen Raum, dessen Lüftungsgerät die Stoßlüftung anbietet."
+      "message": "Wähle für die Stoßlüftung einen Raum, dessen Lüftungsgerät sie anbietet."
     },
     "config_entry_required": {
-      "message": "Es sind mehrere ConnectBoxen eingerichtet. Wähle die zu ändernde aus."
+      "message": "Es sind mehrere ConnectBoxen eingerichtet. Wähle aus, welche gemeint ist."
     },
     "not_loaded": {
-      "message": "Die ConnectBox ist nicht geladen."
+      "message": "Die ConnectBox ist gerade nicht geladen."
     },
     "site_locked": {
       "message": "Eine andere App bearbeitet gerade die Systemeinstellungen. Versuche es erneut, sobald sie dort gespeichert sind."
     },
     "invalid_name": {
-      "message": "Gib einen Namen mit 1 bis {max_bytes} Bytes ein."
+      "message": "Der Name muss 1 bis {max_bytes} Zeichen lang sein. Umlaute zählen doppelt."
     },
     "language_not_selectable": {
       "message": "Wähle Deutsch, Englisch, Französisch oder Niederländisch, wie in der App."
     },
     "presence_needs_schedule": {
-      "message": "Daheim und Abwesend lassen sich so nur umschalten, während der Zeitplan läuft (Automatikbetrieb)."
+      "message": "Daheim lässt sich nur im Betriebsmodus Automatik umschalten."
     },
     "firmware_update_locked": {
       "message": "Eine andere App aktualisiert gerade die Firmware."
@@ -689,39 +843,81 @@
       "message": "Ein Firmware-Upload läuft bereits."
     },
     "firmware_not_newer": {
-      "message": "Im Ordner zehnder_connectbox wurde kein Firmware-Paket gefunden, das neuer als die installierte Version ist."
+      "message": "Im Ordner zehnder_connectbox liegt keine Firmware, die neuer ist als die installierte."
     },
     "firmware_invalid": {
-      "message": "Das Firmware-Paket wurde geändert oder ist nicht mehr gültig. Kopiere es erneut aus der offiziellen App."
+      "message": "Die Firmware-Datei wurde geändert oder ist beschädigt. Kopiere sie noch einmal aus der Zehnder-App."
     },
     "update_failed": {
       "message": "Die ConnectBox ist nicht erreichbar: {error}"
     }
   },
+  "selector": {
+    "slots": {
+      "fields": {
+        "start": {
+          "name": "Ab"
+        },
+        "situation": {
+          "name": "Situation"
+        }
+      }
+    },
+    "functions": {
+      "fields": {
+        "start": {
+          "name": "Ab"
+        },
+        "function": {
+          "name": "Funktion"
+        },
+        "duration_minutes": {
+          "name": "Dauer"
+        },
+        "room": {
+          "name": "Raum",
+          "description": "Nur für die Stoßlüftung: Name des Raums wie in der Zehnder-App."
+        }
+      }
+    },
+    "situation": {
+      "options": {
+        "awake": "Daheim",
+        "asleep": "Schlafen",
+        "away": "Abwesend"
+      }
+    },
+    "function": {
+      "options": {
+        "boost": "Stoßlüftung",
+        "summer_ventilation": "Sommerlüftung"
+      }
+    }
+  },
   "services": {
     "save_day_plan": {
       "name": "Tagesplan speichern",
-      "description": "Legt einen Tagesplan an oder ändert einen, wie auf der Seite Pläne der App. Weggelassene Teile bleiben unverändert.",
+      "description": "Legt einen Tagesplan an oder ändert einen vorhandenen. Was du weglässt, bleibt unverändert.",
       "fields": {
         "config_entry_id": {
           "name": "ConnectBox",
-          "description": "Die zu ändernde ConnectBox; nur bei mehreren nötig."
+          "description": "Nur nötig, wenn mehrere eingerichtet sind."
         },
         "plan": {
-          "name": "Plan",
-          "description": "Name oder ID des zu ändernden Tagesplans. Weglassen, um einen neuen anzulegen."
+          "name": "Vorhandener Plan",
+          "description": "Name des Tagesplans, den du ändern möchtest. Leer lassen, um einen neuen anzulegen."
         },
         "name": {
           "name": "Name",
-          "description": "Name des Plans (bis 32 Bytes)."
+          "description": "Name des neuen Plans oder neuer Name des vorhandenen, höchstens 32 Zeichen."
         },
         "slots": {
           "name": "Schaltzeiten",
-          "description": "Liste aus {start: HH:MM, situation: awake (Daheim), asleep (Schlafen) oder away (Abwesend)}; eine davon um 00:00."
+          "description": "Welche Situation ab welcher Uhrzeit gilt. Eine Schaltzeit muss um 00:00 Uhr liegen."
         },
         "functions": {
-          "name": "Funktionen",
-          "description": "Liste aus {start: HH:MM, function: boost (Stoßlüftung) oder summer_ventilation (Sommerlüftung), duration_minutes, room}; der Raum (Name oder ID) wird für eine Stoßlüftung gebraucht. Eine leere Liste entfernt alle Funktionen."
+          "name": "Zusätzliche Funktionen",
+          "description": "Stoßlüftungen und Sommerlüftungen zu festen Zeiten."
         }
       }
     },
@@ -731,33 +927,33 @@
       "fields": {
         "config_entry_id": {
           "name": "ConnectBox",
-          "description": "Die zu ändernde ConnectBox; nur bei mehreren nötig."
+          "description": "Nur nötig, wenn mehrere eingerichtet sind."
         },
         "plan": {
-          "name": "Plan",
-          "description": "Name oder ID des Tagesplans."
+          "name": "Tagesplan",
+          "description": "Name des Tagesplans, der gelöscht werden soll."
         }
       }
     },
     "save_week_plan": {
       "name": "Wochenplan speichern",
-      "description": "Legt einen Wochenplan an oder ändert einen. Weggelassene Teile bleiben unverändert.",
+      "description": "Legt einen Wochenplan an oder ändert einen vorhandenen. Was du weglässt, bleibt unverändert.",
       "fields": {
         "config_entry_id": {
           "name": "ConnectBox",
-          "description": "Die zu ändernde ConnectBox; nur bei mehreren nötig."
+          "description": "Nur nötig, wenn mehrere eingerichtet sind."
         },
         "plan": {
-          "name": "Plan",
-          "description": "Name oder ID des zu ändernden Wochenplans. Weglassen, um einen neuen anzulegen."
+          "name": "Vorhandener Plan",
+          "description": "Name des Wochenplans, den du ändern möchtest. Leer lassen, um einen neuen anzulegen."
         },
         "name": {
           "name": "Name",
-          "description": "Name des Plans (bis 32 Bytes)."
+          "description": "Name des neuen Plans oder neuer Name des vorhandenen, höchstens 32 Zeichen."
         },
         "days": {
-          "name": "Tage",
-          "description": "Tagespläne (Name oder ID) für Montag bis Sonntag, oder einer für die ganze Woche."
+          "name": "Tagespläne",
+          "description": "Sieben Tagespläne von Montag bis Sonntag oder einer für die ganze Woche."
         }
       }
     },
@@ -767,11 +963,11 @@
       "fields": {
         "config_entry_id": {
           "name": "ConnectBox",
-          "description": "Die zu ändernde ConnectBox; nur bei mehreren nötig."
+          "description": "Nur nötig, wenn mehrere eingerichtet sind."
         },
         "plan": {
-          "name": "Plan",
-          "description": "Name oder ID des Wochenplans."
+          "name": "Wochenplan",
+          "description": "Name des Wochenplans, der gelöscht werden soll."
         }
       }
     }

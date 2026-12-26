@@ -30,16 +30,17 @@ and assigned to Home Assistant areas.
 
 ## ConnectBox gateway
 
-The gateway provides the central standby control and the system-wide operating
-mode. Connected ventilation units are listed below it.
+The gateway provides the central standby control, the system-wide operating
+mode, the schedules and the settings of the system. Connected ventilation units
+are listed below it.
 
 ![ConnectBox gateway device page](images/connectbox-overview.png)
 
 ## ComfoSpot 50 entities
 
 The confirmed ComfoSpot 50 profile exposes ventilation level control,
-temperatures, fan speeds, filter information, radio signal strength, faults,
-and the filter reset action.
+temperatures, humidity, CO2, filter information, settings of the unit and its
+room, faults and technical values.
 
 ### Ventilation control
 
@@ -50,12 +51,13 @@ optional sensor board is detected:
 <img src="images/ventilation-dialog.png" alt="Ventilation level control with presets in Home Assistant" width="430">
 
 When the unit reports an available humidity or CO2 sensor, the additional
-**Auto (sensor)** preset is available:
+**Auto (sensor)** preset is available. The marked level is then the one closest
+to the measured fan speeds:
 
 <img src="images/ventilation-dialog-with-sensor.png" alt="Ventilation control with the Auto sensor preset in Home Assistant" width="430">
 
 ### Entity overview
 
-<img src="images/comfospot50-entities.png" alt="ComfoSpot 50 entities in Home Assistant" width="430">
+<img src="images/comfospot50-entities.png" alt="ComfoSpot 50 entities in Home Assistant" width="760">
 
 [Back to the main documentation](../README.md)

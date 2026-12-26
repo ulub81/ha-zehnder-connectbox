@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
@@ -58,7 +57,13 @@ from .api.profiles import (
     supply_only_operation,
 )
 from .api.reader import is_duty_cycle
-from .api.status import FAN_STATUS_OPTIONS, fan_status, situation, situation_name
+from .api.status import (
+    FAN_STATUS_OPTIONS,
+    duty_cycle,
+    fan_status,
+    situation,
+    situation_name,
+)
 from .const import CONF_APP_ID
 from .coordinator import ConnectBoxConfigEntry
 from .entity import (
@@ -161,12 +166,14 @@ UNIT_SENSORS = (
         key="exhaust_fan_speed",
         native_unit_of_measurement=REVOLUTIONS_PER_MINUTE,
         state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda unit: EXHAUST_FAN_SPEED.value(unit.device),
     ),
     UnitSensorDescription(
         key="supply_fan_speed",
         native_unit_of_measurement=REVOLUTIONS_PER_MINUTE,
         state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda unit: SUPPLY_FAN_SPEED.value(unit.device),
     ),
     UnitSensorDescription(
@@ -174,6 +181,7 @@ UNIT_SENSORS = (
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.DAYS,
         state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda unit: filter_runtime(unit.device),
     ),
     UnitSensorDescription(
@@ -429,8 +437,6 @@ def _week_plan_attributes(snapshot: GatewaySnapshot) -> Attributes | None:
 
 
 HISTORY_STATE_MAX_LENGTH = 255
-# The gateway logs three numbers, such as "53 24h:53 MAX:55".
-DUTY_CYCLE_PATTERN = re.compile(r"^\s*(\d+)\s+24h:\s*(\d+)\s+MAX:\s*(\d+)\s*$")
 
 
 def _changes(snapshot: GatewaySnapshot) -> list[ActionLogEntry]:
@@ -468,19 +474,8 @@ def _history_attributes(snapshot: GatewaySnapshot) -> Attributes:
     }
 
 
-def _duty_cycle(snapshot: GatewaySnapshot) -> tuple[int, int, int] | None:
-    """Return the current, the 24-hour and the highest radio duty cycle."""
-    for entry in snapshot.action_log or ():
-        if is_duty_cycle(entry) and (
-            match := DUTY_CYCLE_PATTERN.match(entry.message or "")
-        ):
-            current, day, maximum = match.groups()
-            return int(current), int(day), int(maximum)
-    return None
-
-
 def _duty_cycle_attributes(snapshot: GatewaySnapshot) -> Attributes | None:
-    values = _duty_cycle(snapshot)
+    values = duty_cycle(snapshot)
     if values is None:
         return None
     return {"last_24_hours": values[1], "maximum": values[2]}
@@ -544,8 +539,10 @@ GATEWAY_SENSORS = (
         value_fn=lambda snapshot: _plan_name(snapshot.run_state.day_plan),
         attributes_fn=_day_plan_attributes,
     ),
+    # The names and contents of all schedules, for the actions that edit them.
     GatewaySensorDescription(
         key="week_plan",
+        entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=_week_plan,
         attributes_fn=_week_plan_attributes,
     ),
@@ -553,6 +550,7 @@ GATEWAY_SENSORS = (
     # traffic, which is logged there as well, has a sensor of its own.
     GatewaySensorDescription(
         key="history",
+        entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=_latest_change,
         exists_fn=lambda snapshot: snapshot.action_log is not None,
         may_be_unknown=True,
@@ -563,7 +561,7 @@ GATEWAY_SENSORS = (
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda snapshot: (values := _duty_cycle(snapshot)) and values[0],
+        value_fn=lambda snapshot: (values := duty_cycle(snapshot)) and values[0],
         exists_fn=lambda snapshot: snapshot.action_log is not None,
         attributes_fn=_duty_cycle_attributes,
     ),
@@ -572,6 +570,7 @@ GATEWAY_SENSORS = (
         device_class=SensorDeviceClass.ENUM,
         options=list(COUNTRIES.values()),
         entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
         value_fn=lambda snapshot: (
             COUNTRIES.get(snapshot.site.location or 0) if snapshot.site else None
         ),
@@ -584,16 +583,19 @@ GATEWAY_SENSORS = (
         device_class=SensorDeviceClass.ENUM,
         options=list(NETWORK_MODES.values()),
         entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
         value_fn=lambda snapshot: (
             NETWORK_MODES.get(snapshot.site.network_mode or 0)
             if snapshot.site
             else None
         ),
     ),
-    # The app's service page: the version of the whole system.
+    # The app's service page: the version of the whole system, which the firmware
+    # update shows as well.
     GatewaySensorDescription(
         key="system_version",
         entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
         value_fn=lambda snapshot: format_version(snapshot.version.system_version),
     ),
     # The app's update page: the firmware update of the units.

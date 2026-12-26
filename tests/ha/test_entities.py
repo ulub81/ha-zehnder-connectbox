@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 
+from custom_components.zehnder_connectbox.api.profiles import VALUE_NAMES
 from custom_components.zehnder_connectbox.api.protocol import OperationType as OP
 from custom_components.zehnder_connectbox.const import DOMAIN
 
@@ -27,6 +30,8 @@ from ..fake_gateway import (
     FakeUnit,
 )
 from .conftest import entity_id, settle
+
+FOLDER = Path(__file__).parents[2] / "custom_components" / DOMAIN
 
 
 async def act(hass, key: str, action: str, **data) -> None:
@@ -182,10 +187,7 @@ async def test_a_comfoair_70_has_no_unverified_functions(hass, gateway, entry) -
 
 
 async def test_every_entity_has_a_name_in_both_languages(hass, gateway, loaded) -> None:
-    import json
-    from pathlib import Path
-
-    folder = Path(__file__).parents[2] / "custom_components" / DOMAIN / "translations"
+    folder = FOLDER / "translations"
     texts = [json.loads((folder / f"{name}.json").read_text()) for name in ("en", "de")]
 
     def keys(value, prefix: str = "") -> set[str]:
@@ -198,10 +200,68 @@ async def test_every_entity_has_a_name_in_both_languages(hass, gateway, loaded) 
         assert item.translation_key in texts[0]["entity"][item.domain], item.unique_id
 
 
+async def test_every_entity_has_an_icon(hass, all_enabled, gateway, loaded) -> None:
+    """Without one, Home Assistant shows the same eye for many of them."""
+    icons = json.loads((FOLDER / "icons.json").read_text())["entity"]
+    for item in er.async_entries_for_config_entry(er.async_get(hass), loaded.entry_id):
+        assert (
+            item.original_device_class or item.translation_key in icons[item.domain]
+        ), item.unique_id
+
+
+async def test_missing_values_can_be_translated() -> None:
+    for language in ("en", "de"):
+        texts = json.loads((FOLDER / "translations" / f"{language}.json").read_text())
+        indicator = texts["entity"]["binary_sensor"]["readings_complete"]
+        states = indicator["state_attributes"]["missing_values"]["state"]
+        assert states.keys() == set(VALUE_NAMES.values())
+
+
+async def test_what_the_device_pages_show_first(hass, gateway, loaded) -> None:
+    """Technical values, settings and duplicates do not hide the important ones."""
+    found: dict[str | None, set[str]] = {}
+    for item in er.async_entries_for_config_entry(er.async_get(hass), loaded.entry_id):
+        key = item.unique_id.removeprefix(f"{GATEWAY_UUID}_").removeprefix("7_")
+        kind = "disabled" if item.disabled_by else item.entity_category
+        if not key.startswith("8_"):
+            found.setdefault(kind, set()).add(key)
+    assert found[None] == {
+        "absence_active",
+        "active_week_plan",
+        "day_plan",
+        "operating_mode",
+        "presence",
+        "situation",
+        "summer_ventilation",
+        "ventilation_power",
+        "boost",
+        "boost_until",
+        "co2",
+        "extract_air_temperature",
+        "fan_status",
+        "filter_remaining",
+        "humidity",
+        "incoming_air_temperature",
+        "supply_only",
+        "temporary_until",
+        "ventilation",
+    }
+    assert found["disabled"] == {
+        "country",
+        "network_connection",
+        "system_version",
+        "co2_sensor_available",
+        "extract_air_sensor_available",
+        "humidity_sensor_available",
+        "incoming_air_sensor_available",
+        "summer_ventilation_role",
+    }
+
+
 # --- measurements -----------------------------------------------------------
 
 
-async def test_measurements(hass, gateway, loaded, state) -> None:
+async def test_measurements(hass, all_enabled, gateway, loaded, state) -> None:
     for key, value in {
         "extract_air_temperature": "21.3",
         "incoming_air_temperature": "4.2",
@@ -317,7 +377,7 @@ async def test_missing_values_are_named(hass, gateway, entry, state) -> None:
     await client.read_telemetry()
     await refresh(hass, entry)
     found = state("binary_sensor.7_responding")
-    assert found.state == "on"
+    assert found.state == "off"
     assert found.attributes["missing_values"] == [
         "extract_air_temperature",
         "co2_sensor",
@@ -345,10 +405,22 @@ async def test_fan_state(hass, gateway, loaded, state) -> None:
     await refresh(hass, loaded)
     assert "auto" not in state("fan.7_ventilation").attributes["preset_modes"]
     gateway.room(11).target = 5
-    await refresh(hass, loaded)
-    fan = state("fan.7_ventilation")
-    assert (fan.state, fan.attributes["preset_mode"]) == ("on", "auto")
-    assert fan.attributes["percentage"] is None
+    # The level follows from the measured speeds of both fans.
+    for exhaust, supply, percentage in (
+        (1040, 860, 25),
+        (1640, 1360, 50),
+        (0, 1750, 75),
+        (2830, 2150, 100),
+        (0, 0, None),
+    ):
+        gateway.unit(7).reported |= {
+            (38, 0, 3): exhaust.to_bytes(2, "little"),
+            (38, 1, 3): supply.to_bytes(2, "little"),
+        }
+        await refresh(hass, loaded)
+        fan = state("fan.7_ventilation")
+        assert (fan.state, fan.attributes["preset_mode"]) == ("on", "auto")
+        assert fan.attributes["percentage"] == percentage
     gateway.run_mode = OFF
     await refresh(hass, loaded)
     assert state("fan.7_ventilation").state == "off"
@@ -651,7 +723,9 @@ async def test_filter_reset(hass, gateway, loaded, state) -> None:
 # --- the ConnectBox ---------------------------------------------------------
 
 
-async def test_settings_of_the_connectbox(hass, gateway, loaded, state) -> None:
+async def test_settings_of_the_connectbox(
+    hass, all_enabled, gateway, loaded, state
+) -> None:
     assert state("sensor.country").state == "germany"
     assert state("sensor.country").attributes["time_zone"] == "Europe/Berlin"
     assert state("sensor.network_connection").state == "lan"

@@ -324,10 +324,10 @@ class AttachedDevice:
     properties: Mapping[ValueId, PropertyValue] = field(default_factory=dict)
     sensor_readings: tuple[tuple[int, int], ...] = ()
     summer_ventilation_available: bool | None = None
-    responding: bool | None = None
-    """Whether the unit answers the requests for its values, if known."""
-    refused_values: tuple[ValueId, ...] = ()
-    """Values the gateway did not get from this unit when it was last asked."""
+    complete: bool | None = None
+    """Whether the unit sends all its values, if known."""
+    missing_values: tuple[ValueId, ...] = ()
+    """Values the unit should have but did not send when it was last asked."""
 
     @property
     def key(self) -> DeviceKey:

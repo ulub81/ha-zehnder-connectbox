@@ -15,7 +15,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .api.const import SENSOR_MODE_LEVEL, VENTILATION_LEVELS
 from .api.models import GatewaySnapshot, RunMode, RunState
-from .api.profiles import supports_sensor_mode
+from .api.profiles import running_level, supports_sensor_mode
 from .coordinator import ConnectBoxConfigEntry
 from .entity import EntityRequest, UnitEntity, async_add_when_reported, supported_units
 
@@ -87,10 +87,12 @@ class VentilationFan(UnitEntity, FanEntity):
     def percentage(self) -> int | None:
         """Return the level as a share of the highest one.
 
-        The level a unit chose in sensor-controlled operation is not reported,
-        so there is no percentage while it is active.
+        In sensor-controlled operation, this is the level closest to the
+        measured fan speeds, if the unit reports them.
         """
-        level = self._level
+        level, unit = self._level, self.unit
+        if level == SENSOR_MODE_LEVEL and unit is not None:
+            level = running_level(unit.device)
         if level is None or level not in VENTILATION_LEVELS:
             return None
         return level * 100 // HIGHEST_LEVEL

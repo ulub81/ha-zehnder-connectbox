@@ -75,13 +75,46 @@
         "default": "mdi:earth"
       },
       "network_connection": {
-        "default": "mdi:lan"
+        "default": "mdi:lan",
+        "state": {
+          "wifi": "mdi:wifi",
+          "wifi_access_point": "mdi:access-point-network"
+        }
       },
       "system_version": {
         "default": "mdi:tag"
       },
       "firmware_update": {
         "default": "mdi:update"
+      },
+      "automatic_sensors": {
+        "default": "mdi:fan-auto"
+      },
+      "bath_function": {
+        "default": "mdi:shower"
+      },
+      "error_log": {
+        "default": "mdi:clipboard-text-clock-outline",
+        "range": {
+          "0": "mdi:clipboard-check-outline",
+          "1": "mdi:clipboard-alert-outline"
+        }
+      },
+      "signal_strength": {
+        "default": "mdi:signal-cellular-3",
+        "range": {
+          "0": "mdi:signal-cellular-outline",
+          "1": "mdi:signal-cellular-1",
+          "34": "mdi:signal-cellular-2",
+          "67": "mdi:signal-cellular-3"
+        }
+      },
+      "summer_ventilation_role": {
+        "default": "mdi:swap-horizontal",
+        "state": {
+          "supply": "mdi:arrow-collapse-right",
+          "exhaust": "mdi:arrow-expand-right"
+        }
       }
     },
     "binary_sensor": {
@@ -92,7 +125,37 @@
         }
       },
       "absence_active": {
-        "default": "mdi:bag-suitcase"
+        "default": "mdi:bag-suitcase-outline",
+        "state": {
+          "on": "mdi:bag-suitcase"
+        }
+      },
+      "readings_complete": {
+        "default": "mdi:check-circle",
+        "state": {
+          "off": "mdi:alert-circle"
+        }
+      },
+      "extract_air_sensor_available": {
+        "default": "mdi:thermometer-check",
+        "state": {
+          "off": "mdi:thermometer-off"
+        }
+      },
+      "incoming_air_sensor_available": {
+        "default": "mdi:thermometer-check",
+        "state": {
+          "off": "mdi:thermometer-off"
+        }
+      },
+      "humidity_sensor_available": {
+        "default": "mdi:water-check",
+        "state": {
+          "off": "mdi:water-off"
+        }
+      },
+      "co2_sensor_available": {
+        "default": "mdi:molecule-co2"
       }
     },
     "button": {
@@ -102,10 +165,10 @@
     },
     "datetime": {
       "absence_start": {
-        "default": "mdi:calendar-clock"
+        "default": "mdi:calendar-start"
       },
       "absence_end": {
-        "default": "mdi:calendar-clock"
+        "default": "mdi:calendar-end"
       }
     },
     "number": {
@@ -113,7 +176,10 @@
         "default": "mdi:fan-clock"
       },
       "level_one_runtime": {
-        "default": "mdi:fan-clock"
+        "default": "mdi:fan-speed-1"
+      },
+      "summer_ventilation_duration": {
+        "default": "mdi:sun-clock-outline"
       }
     },
     "select": {
@@ -125,20 +191,79 @@
       },
       "room_type": {
         "default": "mdi:floor-plan"
+      },
+      "operating_mode": {
+        "default": "mdi:cog-outline",
+        "state": {
+          "automatic": "mdi:calendar-clock",
+          "manual": "mdi:hand-back-right",
+          "antifreeze": "mdi:snowflake",
+          "off": "mdi:power-standby"
+        }
+      },
+      "situation": {
+        "default": "mdi:home-clock-outline",
+        "state": {
+          "awake": "mdi:home",
+          "asleep": "mdi:bed",
+          "away": "mdi:home-export-outline",
+          "antifreeze": "mdi:snowflake",
+          "override": "mdi:timer-sand"
+        }
+      },
+      "situation_level_awake": {
+        "default": "mdi:home"
+      },
+      "situation_level_asleep": {
+        "default": "mdi:bed"
+      },
+      "situation_level_away": {
+        "default": "mdi:home-export-outline"
+      },
+      "situation_level_antifreeze": {
+        "default": "mdi:snowflake"
+      },
+      "summer_ventilation_role": {
+        "default": "mdi:swap-horizontal",
+        "state": {
+          "supply": "mdi:arrow-collapse-right",
+          "exhaust": "mdi:arrow-expand-right"
+        }
       }
     },
     "switch": {
       "presence": {
-        "default": "mdi:home-account"
+        "default": "mdi:home-account",
+        "state": {
+          "off": "mdi:home-export-outline"
+        }
       },
       "absence_planner": {
-        "default": "mdi:bag-suitcase"
+        "default": "mdi:bag-suitcase-outline",
+        "state": {
+          "on": "mdi:bag-suitcase"
+        }
       },
       "remote_access": {
-        "default": "mdi:cloud-lock"
+        "default": "mdi:cloud-check-outline",
+        "state": {
+          "off": "mdi:cloud-lock-outline"
+        }
       },
       "boost": {
         "default": "mdi:fan-plus"
+      },
+      "central_ventilation": {
+        "default": "mdi:hvac",
+        "state": {
+          "off": "mdi:hvac-off"
+        }
+      },
+      "summer_ventilation": {
+        "default": "mdi:sun-snowflake-variant"
+      },
+      "summer_ventilation_enabled": {
+        "default": "mdi:sun-snowflake"
       }
     },
     "text": {

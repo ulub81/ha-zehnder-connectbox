@@ -77,5 +77,5 @@ def test_the_newest_valid_package_is_found(tmp_path: Path) -> None:
     found, rejected = find_firmware(tmp_path)
     assert found is not None
     assert found.version == (1, 9, 0)
-    assert [item.partition(":")[0] for item in rejected] == ["Gateway-2.0.0.fw"]
-    assert find_firmware(tmp_path / "missing") == (None, [])
+    assert list(rejected) == ["Gateway-2.0.0.fw"]
+    assert find_firmware(tmp_path / "missing") == (None, {})

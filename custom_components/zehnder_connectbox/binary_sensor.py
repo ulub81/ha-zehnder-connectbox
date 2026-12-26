@@ -59,26 +59,29 @@ class GatewayIndicatorDescription(BinarySensorEntityDescription):
 
 
 def _sensor_indicator(key: str, spec: PropertySpec) -> UnitIndicatorDescription:
-    """Describe whether one of the unit's sensors is available."""
+    """Describe whether the unit has one of its sensors.
+
+    The reading of a missing sensor is unavailable, so this tells little more.
+    """
     return UnitIndicatorDescription(
         key=key,
         entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
         value_fn=lambda unit: sensor_available(unit.device, spec),
         exists_fn=lambda unit: settings_verified(unit.device),
     )
 
 
 UNIT_INDICATORS = (
-    # Whether the unit answers the requests of the ConnectBox for its values.
-    # The ConnectBox keeps reporting the last ones of a unit that does not.
+    # Whether the unit sends all the values the ConnectBox asks it for.
     UnitIndicatorDescription(
         key="responding",
-        device_class=BinarySensorDeviceClass.CONNECTIVITY,
+        translation_key="readings_complete",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda unit: unit.device.responding,
+        value_fn=lambda unit: unit.device.complete,
         attributes_fn=lambda unit: {
             "missing_values": [
-                VALUE_NAMES[value_id] for value_id in unit.device.refused_values
+                VALUE_NAMES[value_id] for value_id in unit.device.missing_values
             ]
         },
     ),

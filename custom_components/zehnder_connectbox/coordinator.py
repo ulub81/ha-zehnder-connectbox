@@ -47,8 +47,10 @@ from .const import (
     DEFAULT_TELEMETRY_INTERVAL,
     DOMAIN,
     MANUFACTURER,
+    MINOR_VERSION,
     POLL_INTERVAL,
 )
+from .helpers import gateway_name
 
 try:
     from homeassistant.helpers.update_coordinator import UpdateFailedUnreachable
@@ -457,6 +459,21 @@ class ConnectBoxCoordinator(DataUpdateCoordinator[GatewaySnapshot]):
 
     # --- devices ------------------------------------------------------------
 
+    @callback
+    def _rename_entry(self, snapshot: GatewaySnapshot) -> None:
+        """Give an entry of an earlier version a better title once.
+
+        A title the user chose is kept.
+        """
+        entry = self.config_entry
+        if entry.minor_version < MINOR_VERSION and snapshot.site is not None:
+            unchanged = entry.title == snapshot.site.name
+            self.hass.config_entries.async_update_entry(
+                entry,
+                title=gateway_name(entry.title) if unchanged else entry.title,
+                minor_version=MINOR_VERSION,
+            )
+
     def unit_identifier(self, device_id: int) -> str:
         """Return the identifier of a unit in the device registry."""
         return f"{self.gateway_uuid}:{device_id}"
@@ -464,6 +481,7 @@ class ConnectBoxCoordinator(DataUpdateCoordinator[GatewaySnapshot]):
     @callback
     def _register_devices(self, snapshot: GatewaySnapshot) -> None:
         """Keep the ConnectBox and its units in the device registry."""
+        self._rename_entry(snapshot)
         described = (
             self.config_entry.title,
             snapshot.version,
@@ -501,11 +519,11 @@ class ConnectBoxCoordinator(DataUpdateCoordinator[GatewaySnapshot]):
                 identifiers={(DOMAIN, self.unit_identifier(device.device_id))},
                 manufacturer=MANUFACTURER,
                 model=product_name(device),
-                name=f"{room.name} {product_name(device)}",
+                name=f"{room.name.strip()} {product_name(device)}",
                 hw_version=(
                     str(device.hardware_version) if device.hardware_version else None
                 ),
                 sw_version=format_version(device.software_version),
-                suggested_area=room.name,
+                suggested_area=room.name.strip(),
                 **link,
             )

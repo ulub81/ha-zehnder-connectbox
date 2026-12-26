@@ -1,13 +1,23 @@
-"""Combined operating status of one ventilation unit.
+"""Combined operating status of a ventilation unit and of the ConnectBox.
 
 Kept free of Home Assistant imports so the logic can be tested on its own.
 """
 
 from __future__ import annotations
 
+import re
+
 from .const import SENSOR_MODE_LEVEL
-from .models import AttachedDevice, Room, RunMode, RunState, TemperatureMode
+from .models import (
+    AttachedDevice,
+    GatewaySnapshot,
+    Room,
+    RunMode,
+    RunState,
+    TemperatureMode,
+)
 from .profiles import summer_ventilation_role
+from .reader import is_duty_cycle
 
 STATUS_OFF = "off"
 STATUS_STANDBY = "standby"
@@ -34,6 +44,10 @@ SITUATIONS = {
     TemperatureMode.ANTIFREEZE: "antifreeze",
     TemperatureMode.OVERRIDE: "override",
 }
+
+
+# The gateway logs three numbers, such as "53 24h:53 MAX:55".
+DUTY_CYCLE_PATTERN = re.compile(r"^\s*(\d+)\s+24h:\s*(\d+)\s+MAX:\s*(\d+)\s*$")
 
 
 def fan_status(
@@ -75,3 +89,14 @@ def situation_name(temperature_mode: int) -> str | None:
         return SITUATIONS[TemperatureMode(temperature_mode)]
     except ValueError:
         return None
+
+
+def duty_cycle(snapshot: GatewaySnapshot) -> tuple[int, int, int] | None:
+    """Return the current, the 24-hour and the highest radio duty cycle."""
+    for entry in snapshot.action_log or ():
+        if is_duty_cycle(entry) and (
+            match := DUTY_CYCLE_PATTERN.match(entry.message or "")
+        ):
+            current, day, maximum = match.groups()
+            return int(current), int(day), int(maximum)
+    return None

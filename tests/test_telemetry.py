@@ -40,6 +40,7 @@ LIVE_VALUES = {spec.value_id for spec in COMFOSPOT_50.live}
 EXTRACT_AIR = EXTRACT_AIR_TEMPERATURE.value_id
 MINUTE = 60.0
 HOUR = 60 * MINUTE
+LOOK_INTERVAL = 50.0
 
 
 class System:
@@ -50,6 +51,7 @@ class System:
         self.client = client
         self.now = 1000.0
         client.telemetry._clock = lambda: self.now
+        gateway.clock = lambda: self.now
 
     async def step(self) -> bool:
         """Read the state, request what is due and read the state again."""
@@ -61,10 +63,20 @@ class System:
     async def run(self, seconds: float) -> None:
         """Let time pass; whatever becomes due is requested right away."""
         end = self.now + seconds
-        while (wait := self.client.telemetry.next_due() or 0.0) + self.now <= end:
-            self.now += wait
-            await self.step()
-        self.now = end
+        while self.now < end:
+            wait = min(self.client.telemetry.next_due() or 0.0, end - self.now)
+            waiting = any(
+                value.waiting_since is not None
+                for unit in self.client.telemetry.units.values()
+                for value in unit.values.values()
+            )
+            if waiting and wait > LOOK_INTERVAL:
+                # The state is read often, so the time a unit takes is known.
+                self.now += LOOK_INTERVAL
+                await self.client.update()
+            else:
+                self.now += wait
+                await self.step()
         await self.client.update()
 
     def unit(self, device_id: int) -> Unit:
@@ -72,6 +84,11 @@ class System:
         unit = self.client.snapshot.unit(device_id)
         assert unit is not None
         return unit
+
+    def responding(self, device_id: int) -> bool | None:
+        """Return whether a unit counts as answering."""
+        key = self.unit(device_id).device.key
+        return self.client.telemetry.units[key].responding
 
 
 @pytest.fixture
@@ -90,7 +107,7 @@ async def test_everything_is_read_once_then_only_live_values(system: System) -> 
     await system.step()
     for device_id in (7, 8):
         assert sorted(gateway.asked(device_id)) == sorted(ALL_VALUES)
-        assert system.unit(device_id).device.responding is True
+        assert system.responding(device_id) is True
 
     gateway.forget()
     await system.run(MINUTE)
@@ -193,14 +210,17 @@ async def test_a_refused_value_does_not_hide_the_others(
     assert set(gateway.unit(8).reported) == ALL_VALUES
 
     shown = system.unit(7).device
-    assert shown.responding is True
+    assert system.responding(7) is True
     assert SUPPLY_FAN_SPEED.value(shown) == 1060
     assert extract_air_temperature(shown) is None
 
-    # Both are tried again, first soon and then less and less often.
+    # Both are tried again, first soon and then less and less often. The unit
+    # does not have the other one at all.
     gateway.forget()
     await system.run(24 * HOUR)
-    assert set(system.unit(7).device.refused_values) == unit.refused.keys()
+    assert system.unit(7).device.missing_values == (EXTRACT_AIR,)
+    assert system.unit(7).device.complete is False
+    assert system.unit(8).device.complete is True
     asked = gateway.asked(7)
     assert asked.count(EXTRACT_AIR) in range(5, 8)
     assert asked.count(SUPPLY_FAN_SPEED.value_id) == 24 * 30
@@ -208,7 +228,17 @@ async def test_a_refused_value_does_not_hide_the_others(
     unit.refused.clear()
     await system.run(6 * HOUR)
     assert extract_air_temperature(system.unit(7).device) == 21.3
-    assert system.unit(7).device.refused_values == ()
+    assert system.unit(7).device.missing_values == ()
+    assert system.unit(7).device.complete is True
+
+
+async def test_a_value_the_unit_does_not_have_is_not_missing(system: System) -> None:
+    system.gateway.unit(7).refused = {EXTRACT_AIR: 7}
+    await system.step()
+    assert system.unit(7).device.complete is True
+    await system.run(HOUR)
+    assert system.unit(7).device.missing_values == ()
+    assert system.unit(7).device.complete is True
 
 
 async def test_a_weak_radio_link_does_not_hide_the_values_for_long(
@@ -249,10 +279,10 @@ async def test_a_silent_unit_is_also_asked_for_what_it_refused(
     unit.reported = {good: b"\x10\x00"}
     unit.refused = dict.fromkeys(ALL_VALUES - {good}, 2)
     await system.run(24 * HOUR)
-    assert system.unit(7).device.responding is True
+    assert system.responding(7) is True
     unit.refused = {good: 2}
     await system.run(12 * HOUR)
-    assert system.unit(7).device.responding is True
+    assert system.responding(7) is True
     assert extract_air_temperature(system.unit(7).device) == 21.3
 
 
@@ -274,14 +304,14 @@ async def test_a_unit_that_answers_only_a_few_values(
         unit.reported = dict.fromkeys(answered, b"\x01\x00")
     await system.step()
     assert set(gateway.unit(8).reported) == ALL_VALUES
-    assert system.unit(7).device.responding is (True if reported_before else None)
+    assert system.responding(7) is (True if reported_before else None)
     await system.run(20 * MINUTE)
     assert unit.reported == {item: unit.values[item] for item in answered}
-    assert system.unit(7).device.responding is True
+    assert system.responding(7) is True
     gateway.forget()
     await system.run(24 * HOUR)
-    assert system.unit(7).device.responding is True
-    assert set(system.unit(7).device.refused_values) == ALL_VALUES - answered
+    assert system.responding(7) is True
+    assert set(system.unit(7).device.missing_values) == ALL_VALUES - answered
     assert len(gateway.asked(7)) < 20 * 7 + 2 * 24 * 2
     assert gateway.asked(8).count(EXTRACT_AIR) == 24 * 30
     assert not [item for item in caplog.records if item.levelno >= logging.WARNING]
@@ -325,6 +355,128 @@ async def test_requests_that_end_with_the_connection(system: System) -> None:
     assert unit.reported
 
 
+# --- values that arrive late or never ---------------------------------------
+
+
+async def test_values_that_arrive_late(system: System) -> None:
+    """With a weak radio link, a value takes longer than the next request."""
+    gateway = system.gateway
+    gateway.unit(7).delay = 2.5 * MINUTE
+    await system.step()
+    assert system.responding(7) is None
+    assert system.unit(7).device.complete is None
+    assert system.unit(8).device.complete is True
+    assert SUPPLY_FAN_SPEED.value(system.unit(7).device) is None
+    await system.run(3 * MINUTE)
+    assert system.unit(7).device.complete is True
+
+    gateway.forget()
+    for minute in range(3 * 60):
+        gateway.unit(7).values[SUPPLY_FAN_SPEED.value_id] = (1000 + minute).to_bytes(
+            2, "little"
+        )
+        await system.run(MINUTE)
+        shown = SUPPLY_FAN_SPEED.value(system.unit(7).device)
+        assert shown is not None
+        assert minute < 7 or shown >= 1000 + minute - 7
+        assert system.unit(7).device.complete is True
+    # They are not requested more often than those of the other unit.
+    assert len(gateway.asked(7)) == len(gateway.asked(8))
+
+
+async def test_a_confirmed_request_is_no_answer(
+    system: System, caplog: pytest.LogCaptureFixture
+) -> None:
+    gateway = system.gateway
+    unit = gateway.unit(7)
+    unit.reported = {FILTER_REMAINING.value_id: b"\x10\x00"}
+    unit.unheard = ALL_VALUES
+    await system.step()
+    # The gateway drops the old value as soon as it is asked for a new one.
+    assert FILTER_REMAINING.value(system.unit(7).device) is None
+    assert system.responding(7) is None
+    await system.run(11 * MINUTE)
+    assert system.responding(7) is False
+    assert system.unit(7).device.complete is False
+    assert set(system.unit(7).device.missing_values) == ALL_VALUES
+    gateway.forget()
+    await system.run(24 * HOUR)
+    assert len(gateway.asked(7)) < 24 * 4 * 3 * 1.2 + 10
+    assert set(gateway.asked(7)) == ALL_VALUES
+    assert gateway.asked(8).count(EXTRACT_AIR) == 24 * 30
+    warnings = [item for item in caplog.records if item.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert "nothing arrives" in warnings[0].getMessage()
+
+    unit.unheard = set()
+    await system.run(16 * MINUTE)
+    assert system.unit(7).device.complete is True
+    assert set(unit.reported) == ALL_VALUES
+
+
+async def test_a_unit_that_falls_silent_often_is_named_once(
+    system: System, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Only one of its values arrives, and only now and then."""
+    gateway = system.gateway
+    unit = gateway.unit(7)
+    unit.refused = dict.fromkeys(ALL_VALUES - {EXTRACT_AIR}, 2)
+    changes = 0
+    for hour in range(24):
+        unit.unheard = {EXTRACT_AIR} if hour % 2 else set()
+        before = system.responding(7) if system.client.telemetry.units else None
+        await system.run(HOUR)
+        changes += system.responding(7) is not before
+        if hour:
+            assert system.unit(7).device.complete is False
+    assert changes > 10
+    warnings = [item for item in caplog.records if item.levelno == logging.WARNING]
+    assert len(warnings) == 1
+
+
+@pytest.mark.parametrize("known", [False, True])
+async def test_a_single_value_that_does_not_arrive(system: System, known: bool) -> None:
+    gateway = system.gateway
+    unit = gateway.unit(7)
+    if known:
+        await system.step()
+        assert system.unit(7).device.complete is True
+    unit.unheard = {EXTRACT_AIR}
+    await system.run(16 * MINUTE)
+    assert system.responding(7) is True
+    assert system.unit(7).device.missing_values == (EXTRACT_AIR,)
+    assert extract_air_temperature(system.unit(7).device) is None
+    gateway.forget()
+    await system.run(24 * HOUR)
+    # Often if the unit sent it before, for its radio link may only be weak. A
+    # value that is requested alone takes two requests.
+    assert gateway.asked(7).count(EXTRACT_AIR) in (
+        range(250, 580) if known else range(4, 12)
+    )
+    assert gateway.asked(7).count(SUPPLY_FAN_SPEED.value_id) in range(720, 740)
+    unit.unheard = set()
+    await system.run(7 * HOUR)
+    assert system.unit(7).device.complete is True
+    gateway.forget()
+    await system.run(HOUR)
+    assert gateway.asked(7).count(EXTRACT_AIR) == 30
+
+
+async def test_an_outage_does_not_count_as_silence(system: System) -> None:
+    gateway = system.gateway
+    unit = gateway.unit(7)
+    await system.step()
+    unit.unheard = ALL_VALUES
+    system.now += 2 * MINUTE
+    await system.step()
+    system.now += 30 * MINUTE
+    await system.client.update()
+    assert system.unit(7).device.missing_values == ()
+    assert system.responding(7) is True
+    await system.run(11 * MINUTE)
+    assert system.responding(7) is False
+
+
 # --- units that do not answer -----------------------------------------------
 
 
@@ -340,12 +492,12 @@ async def test_a_silent_unit_does_not_hold_up_the_others(
     await system.step()
     assert set(gateway.unit(other).reported) == ALL_VALUES
     # One failure can also be a lost connection.
-    assert system.unit(silent).device.responding is None
+    assert system.responding(silent) is None
 
     gateway.forget()
     await system.run(24 * HOUR)
-    assert system.unit(silent).device.responding is False
-    assert system.unit(other).device.responding is True
+    assert system.responding(silent) is False
+    assert system.responding(other) is True
     assert gateway.asked(other).count(EXTRACT_AIR) == 24 * 30
     # Asked every quarter of an hour for a few values, others each time.
     assert len(gateway.asked(silent)) < 24 * 4 * 3 * 1.2 + 10
@@ -366,7 +518,7 @@ async def test_a_unit_that_answers_again_is_read_completely(system: System) -> N
     gateway.forget()
     await system.run(15 * MINUTE)
     assert set(unit.reported) == ALL_VALUES
-    assert system.unit(7).device.responding is True
+    assert system.responding(7) is True
     assert extract_air_temperature(system.unit(7).device) == 21.3
 
 
@@ -375,10 +527,10 @@ async def test_all_units_silent(system: System) -> None:
         system.gateway.unit(device_id).silent = True
     assert not await system.step()
     await system.run(HOUR)
-    assert system.unit(7).device.responding is False
+    assert system.responding(7) is False
     system.gateway.unit(8).silent = False
     await system.run(15 * MINUTE)
-    assert system.unit(8).device.responding is True
+    assert system.responding(8) is True
 
 
 async def test_a_restart_of_the_gateway_cuts_the_pauses_short(system: System) -> None:
@@ -399,6 +551,24 @@ async def test_a_restart_of_the_gateway_cuts_the_pauses_short(system: System) ->
     assert set(gateway.unit(7).reported) == ALL_VALUES
     assert EXTRACT_AIR in gateway.unit(8).reported
     assert len(gateway.asked(8)) < len(ALL_VALUES)
+
+
+async def test_a_restart_does_not_wake_a_unit_that_sends_nothing(
+    system: System,
+) -> None:
+    gateway = system.gateway
+    gateway.unit(7).unheard = ALL_VALUES
+    await system.step()
+    await system.run(HOUR)
+    assert system.responding(7) is False
+    gateway.restart()
+    system.client._connected(50.0)
+    await system.run(15 * MINUTE)
+    gateway.forget()
+    await system.run(12 * HOUR)
+    assert system.responding(7) is False
+    assert len(gateway.asked(7)) < 12 * 4 * 3 * 1.2 + 10
+    assert gateway.asked(8).count(EXTRACT_AIR) == 12 * 30
 
 
 async def test_frequent_interruptions_cost_little_radio_time(system: System) -> None:

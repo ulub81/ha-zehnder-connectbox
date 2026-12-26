@@ -87,10 +87,12 @@ def read_firmware(path: Path) -> FirmwarePackage:
     return parse_firmware(data, path)
 
 
-def find_firmware(directory: Path) -> tuple[FirmwarePackage | None, list[str]]:
-    """Return the newest valid package of a folder and the files left out."""
+def find_firmware(
+    directory: Path,
+) -> tuple[FirmwarePackage | None, dict[str, str]]:
+    """Return the newest valid package of a folder and why others were left out."""
     newest: FirmwarePackage | None = None
-    rejected: list[str] = []
+    rejected: dict[str, str] = {}
     try:
         candidates = sorted(
             item
@@ -103,7 +105,7 @@ def find_firmware(directory: Path) -> tuple[FirmwarePackage | None, list[str]]:
         try:
             package = read_firmware(path)
         except FirmwareError as err:
-            rejected.append(f"{path.name}: {err}")
+            rejected[path.name] = str(err)
             continue
         if newest is None or package.version > newest.version:
             newest = package

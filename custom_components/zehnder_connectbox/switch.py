@@ -33,7 +33,9 @@ SUMMER_VENTILATION = SwitchEntityDescription(key="summer_ventilation")
 SUMMER_FUNCTION = SwitchEntityDescription(
     key="summer_ventilation_enabled", entity_category=EntityCategory.CONFIG
 )
-ABSENCE_PLANNER = SwitchEntityDescription(key="absence_planner")
+ABSENCE_PLANNER = SwitchEntityDescription(
+    key="absence_planner", entity_category=EntityCategory.CONFIG
+)
 REMOTE_ACCESS = SwitchEntityDescription(
     key="remote_access_switch",
     translation_key="remote_access",

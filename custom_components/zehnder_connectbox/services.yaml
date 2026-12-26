@@ -19,12 +19,56 @@ save_day_plan:
          {"start": "22:30", "situation": "asleep"}]
       selector:
         object:
+          multiple: true
+          translation_key: slots
+          fields:
+            start:
+              required: true
+              selector:
+                text:
+                  type: time
+            situation:
+              required: true
+              selector:
+                select:
+                  translation_key: situation
+                  options:
+                    - awake
+                    - asleep
+                    - away
     functions:
       example: >-
         [{"start": "07:00", "function": "boost", "duration_minutes": 20,
           "room": "Büro"}]
       selector:
         object:
+          multiple: true
+          translation_key: functions
+          fields:
+            start:
+              required: true
+              selector:
+                text:
+                  type: time
+            function:
+              required: true
+              selector:
+                select:
+                  translation_key: function
+                  options:
+                    - boost
+                    - summer_ventilation
+            duration_minutes:
+              required: true
+              selector:
+                number:
+                  min: 1
+                  max: 1440
+                  mode: box
+                  unit_of_measurement: min
+            room:
+              selector:
+                text:
 remove_day_plan:
   fields:
     config_entry_id:
@@ -55,7 +99,8 @@ save_week_plan:
         ["Homeoffice", "Homeoffice", "Homeoffice", "Homeoffice", "Homeoffice",
          "Wintertagesplan", "Wintertagesplan"]
       selector:
-        object:
+        text:
+          multiple: true
 remove_week_plan:
   fields:
     config_entry_id:

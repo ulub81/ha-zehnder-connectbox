@@ -27,13 +27,15 @@ async def test_diagnostics(hass, gateway: FakeGateway, entry) -> None:
     assert refused == {
         "reported": False,
         "confirmed_minutes_ago": None,
-        "refusals": 1,
+        "waiting_minutes": None,
+        "failures": 1,
         "last_result": 2,
     }
     assert bedroom["values"]["values"]["supply_fan_speed"] == {
         "reported": True,
         "confirmed_minutes_ago": 0,
-        "refusals": 0,
+        "waiting_minutes": None,
+        "failures": 0,
         "last_result": None,
     }
     assert office["other_sensor_readings"] == {"42": 99}

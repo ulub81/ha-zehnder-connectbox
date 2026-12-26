@@ -46,7 +46,17 @@ async def test_without_a_package(hass, folder, gateway, loaded, state) -> None:
     assert update.state == "off"
     assert update.attributes["installed_version"] == "1.8.1"
     assert update.attributes["latest_version"] == "1.8.1"
-    assert "Copy the firmware package" in update.attributes["release_summary"]
+    assert "Gateway-x.y.z.fw" in update.attributes["release_summary"]
+
+
+async def test_the_hint_is_in_the_language_of_the_system(
+    hass, folder, gateway, entry, state
+) -> None:
+    hass.config.language = "de"
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    summary = state("update.firmware").attributes["release_summary"]
+    assert "in den Ordner zehnder_connectbox" in summary
 
 
 async def test_a_newer_package_is_installed(
@@ -59,7 +69,11 @@ async def test_a_newer_package_is_installed(
     assert update.state == "on"
     assert update.attributes["latest_version"] == "1.9.0"
     assert update.attributes["package"] == "Gateway-1.9.0.fw"
-    assert "Left out: Gateway-2.0.0.fw" in update.attributes["release_summary"]
+    assert update.attributes["release_summary"].splitlines() == [
+        "File found: Gateway-1.9.0.fw",
+        "Not usable: Gateway-2.0.0.fw",
+    ]
+    assert "start like" in update.attributes["left_out"]["Gateway-2.0.0.fw"]
     await install(hass)
     assert gateway.firmware_installed == package()
     assert state("update.firmware").attributes["in_progress"] is False

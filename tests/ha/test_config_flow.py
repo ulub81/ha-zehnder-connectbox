@@ -75,13 +75,18 @@ async def finish_pairing(hass, result: dict) -> dict:
 async def test_a_single_gateway_is_paired(hass, gateway: FakeGateway) -> None:
     result = await start(hass)
     assert (result["type"], result["step_id"]) == (FlowResultType.FORM, "confirm")
-    assert result["description_placeholders"] == {"name": "Home", "host": HOST}
+    assert result["description_placeholders"] == {
+        "name": "Home",
+        "host": HOST,
+        "minutes": "2",
+    }
     result = await answer(hass, result, {"pairing_name": "  My house "})
     assert result["type"] is FlowResultType.SHOW_PROGRESS
+    assert result["description_placeholders"] == {"minutes": "2"}
     result = await finish_pairing(hass, result)
     assert gateway.apps[-1][1] == "My house"
     (entry,) = hass.config_entries.async_entries(DOMAIN)
-    assert entry.title == "Home"
+    assert entry.title == "ConnectBox Home"
     assert entry.unique_id == str(GATEWAY_UUID)
     assert entry.data["host"] == HOST
     assert entry.data["app_id"] == 3
@@ -264,6 +269,8 @@ async def test_options(hass, gateway, loaded) -> None:
     assert loaded.runtime_data.client.telemetry.live_interval == 120
     result = await hass.config_entries.options.async_init(loaded.entry_id)
     assert result["step_id"] == "init"
+    # It helps to decide whether the units can be asked more often.
+    assert result["description_placeholders"] == {"duty_cycle": "38 %"}
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"telemetry_interval": 5}
     )
@@ -275,3 +282,9 @@ async def test_options(hass, gateway, loaded) -> None:
             or loaded.runtime_data.client.telemetry.live_interval != 300
         ):
             await asyncio.sleep(0.01)
+
+
+async def test_options_without_a_connection(hass, entry) -> None:
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["step_id"] == "init"
+    assert result["description_placeholders"] == {"duty_cycle": "?"}

@@ -1,75 +1,85 @@
 {
   "config": {
     "abort": {
-      "already_configured": "This ConnectBox is already configured.",
-      "discovery_failed": "The selected ConnectBox is no longer available.",
-      "pairing_failed": "Pairing with the ConnectBox did not complete.",
-      "wrong_gateway": "This ConnectBox does not match the existing integration entry.",
-      "reauth_successful": "The ConnectBox was paired again.",
-      "reconfigure_successful": "The address of the ConnectBox was changed."
+      "already_configured": "This ConnectBox is already set up.",
+      "discovery_failed": "The selected ConnectBox can no longer be reached.",
+      "pairing_failed": "Pairing with the ConnectBox was not completed.",
+      "wrong_gateway": "This is not the ConnectBox that is set up here.",
+      "reauth_successful": "The ConnectBox is paired again.",
+      "reconfigure_successful": "The new address is saved."
     },
     "error": {
-      "cannot_connect": "No ConnectBox responded at this address.",
-      "invalid_pairing_name": "Enter a name between 1 and 32 UTF-8 bytes.",
-      "pairing_failed": "Pairing did not complete. Try again and press the ConnectBox access-key button while its indicator is blinking.",
-      "wrong_gateway": "The address belongs to a different ConnectBox.",
-      "cannot_verify_gateway": "The ConnectBox identity at this address could not be verified."
+      "cannot_connect": "No ConnectBox answered at this address.",
+      "invalid_pairing_name": "The name must have 1 to 32 characters. Accented letters count twice.",
+      "pairing_failed": "The access-key button was not pressed in time, or the connection was lost.",
+      "wrong_gateway": "Another ConnectBox answers at this address.",
+      "cannot_verify_gateway": "Your ConnectBox could not be confirmed at this address."
     },
     "progress": {
-      "pairing": "Pairing is in progress. Briefly press the access-key button on the ConnectBox while its indicator is blinking."
+      "pairing": "Now briefly press the access-key button on the ConnectBox while its indicator is blinking.\n\nHome Assistant waits up to {minutes} minutes for it."
     },
     "step": {
       "user": {
+        "title": "No new ConnectBox found",
+        "description": "No ConnectBox answered in the local network that is not set up yet. Check that it is switched on and connected to the same network as Home Assistant.",
         "menu_options": {
-          "manual": "Enter an address manually",
+          "manual": "Enter the address",
           "retry": "Search again"
-        },
-        "title": "Find a ConnectBox"
+        }
       },
       "select": {
+        "title": "Select a ConnectBox",
+        "description": "Several ConnectBoxes were found. Which one do you want to add?",
         "data": {
           "discovered_gateway": "ConnectBox"
-        },
-        "description": "Select the ConnectBox to add.",
-        "title": "Select a ConnectBox"
+        }
       },
       "manual": {
+        "title": "Enter the address",
+        "description": "At which address can the ConnectBox be reached in the local network?",
         "data": {
           "host": "IP address or hostname"
         },
-        "description": "Enter an address on the same local network.",
-        "title": "Connect manually"
+        "data_description": {
+          "host": "For example 192.168.1.50. You can find it in the device list of your router."
+        }
       },
       "confirm": {
+        "title": "Add the ConnectBox",
+        "description": "Found: **{name}** ({host})\n\nIt is best to go to the ConnectBox before you continue. You then have {minutes} minutes to briefly press its access-key button, which allows Home Assistant to access it.",
         "data": {
-          "pairing_name": "Name on ConnectBox"
+          "pairing_name": "Name of Home Assistant"
         },
         "data_description": {
-          "pairing_name": "Name shown for this Home Assistant instance in the ConnectBox's paired applications."
-        },
-        "description": "Add {name} at {host}? The next step pairs Home Assistant locally with this gateway.",
-        "title": "Confirm ConnectBox"
+          "pairing_name": "This is how Home Assistant appears in the list of users in the Zehnder app."
+        }
       },
       "pair": {
         "title": "Pair the ConnectBox"
       },
       "pair_failed": {
-        "description": "Select Submit to try pairing again.",
-        "title": "Pairing was not completed"
+        "title": "Pairing not completed",
+        "description": "Try again: confirm, then briefly press the access-key button while the indicator of the ConnectBox is blinking."
       },
       "reconfigure": {
+        "title": "Change the address of the ConnectBox",
+        "description": "Enter the new address if the ConnectBox got another one. The pairing, devices and entities are kept.",
         "data": {
           "host": "IP address or hostname"
         },
-        "description": "Update the local address of this ConnectBox. Its identity and trusted certificate must remain unchanged.",
-        "title": "Reconfigure ConnectBox"
+        "data_description": {
+          "host": "It must be the same ConnectBox."
+        }
       },
       "reauth_confirm": {
         "title": "Pair the ConnectBox again",
-        "description": "The saved certificate no longer matches the ConnectBox. Continue only if you expect this change, for example after a gateway reset. The next step requires physical pairing confirmation on the same ConnectBox. Existing devices and entities are kept.",
+        "description": "The ConnectBox identifies itself differently than during the setup. This happens, for example, after it was reset. Continue only if you expect this.\n\nYou then briefly press the access-key button on the ConnectBox. Devices and entities are kept.",
         "data": {
           "host": "IP address or hostname",
-          "pairing_name": "Name on ConnectBox"
+          "pairing_name": "Name of Home Assistant"
+        },
+        "data_description": {
+          "pairing_name": "This is how Home Assistant appears in the list of users in the Zehnder app."
         }
       }
     }
@@ -77,16 +87,21 @@
   "options": {
     "step": {
       "init": {
-        "title": "Measurements",
-        "description": "The ConnectBox fetches fan speeds and temperatures from the ventilation units by radio. Levels, humidity, CO2 and faults are not affected: the units report them on their own.",
+        "title": "Request readings",
+        "description": "The ConnectBox fetches fan speeds and temperatures from the ventilation units by radio. The units report their level, humidity, CO₂ and faults on their own; these do not depend on this setting.",
         "data": {
-          "telemetry_interval": "Interval"
+          "telemetry_interval": "Request every"
         },
         "data_description": {
-          "telemetry_interval": "A shorter interval uses more of the limited radio time; see the sensor Radio duty cycle."
+          "telemetry_interval": "A shorter interval is more up to date but takes up more radio time. Radio duty cycle at the moment: {duty_cycle}"
         }
       }
     }
+  },
+  "common": {
+    "firmware_copy": "For an update, copy the file Gateway-x.y.z.fw from the Zehnder app into the folder {folder} of the Home Assistant configuration.",
+    "firmware_found": "File found: {file}",
+    "firmware_left_out": "Not usable: {file}"
   },
   "entity": {
     "button": {
@@ -116,43 +131,71 @@
       "extract_air_sensor_available": {
         "name": "Extract air temperature sensor",
         "state": {
-          "off": "Not available",
-          "on": "Available"
+          "off": "Not present",
+          "on": "Present"
         }
       },
       "incoming_air_sensor_available": {
-        "name": "Incoming air temperature sensor",
+        "name": "Outdoor air temperature sensor",
         "state": {
-          "off": "Not available",
-          "on": "Available"
+          "off": "Not present",
+          "on": "Present"
         }
       },
       "humidity_sensor_available": {
         "name": "Humidity sensor",
         "state": {
-          "off": "Not available",
-          "on": "Available"
+          "off": "Not present",
+          "on": "Present"
         }
       },
       "co2_sensor_available": {
-        "name": "CO2 sensor",
+        "name": "CO₂ sensor",
         "state": {
-          "off": "Not available",
-          "on": "Available"
+          "off": "Not present",
+          "on": "Present"
         }
       },
       "absence_active": {
-        "name": "Absence running"
+        "name": "Absence running",
+        "state": {
+          "off": "No",
+          "on": "Yes"
+        }
       },
-      "responding": {
-        "name": "Reports values",
+      "readings_complete": {
+        "name": "Readings complete",
         "state": {
           "off": "No",
           "on": "Yes"
         },
         "state_attributes": {
           "missing_values": {
-            "name": "Missing values"
+            "name": "Missing values",
+            "state": {
+              "extract_air_temperature": "Extract air temperature",
+              "incoming_air_temperature": "Outdoor air temperature",
+              "extract_air_sensor": "Extract air temperature sensor",
+              "incoming_air_sensor": "Outdoor air temperature sensor",
+              "humidity_sensor": "Humidity sensor",
+              "co2_sensor": "CO₂ sensor",
+              "exhaust_fan_speed": "Exhaust fan speed",
+              "supply_fan_speed": "Supply fan speed",
+              "exhaust_fan_enabled": "Supply-only operation",
+              "filter_runtime": "Filter runtime",
+              "filter_remaining": "Filter runtime remaining",
+              "filter_maximum": "Filter replacement interval",
+              "level_one_runtime": "Level 1 per hour",
+              "bath_function": "Bath function",
+              "summer_ventilation_role": "Summer ventilation role",
+              "automatic_sensors": "Auto controlled by",
+              "error_code_1": "Error log 1",
+              "error_code_2": "Error log 2",
+              "error_code_3": "Error log 3",
+              "error_hours_1": "Error log 1 (hours)",
+              "error_hours_2": "Error log 2 (hours)",
+              "error_hours_3": "Error log 3 (hours)"
+            }
           }
         }
       }
@@ -162,6 +205,7 @@
         "name": "Ventilation",
         "state_attributes": {
           "preset_mode": {
+            "name": "Level",
             "state": {
               "level_1": "Level 1",
               "level_2": "Level 2",
@@ -282,16 +326,16 @@
         "name": "Extract air temperature"
       },
       "filter_maximum": {
-        "name": "Maximum filter runtime"
+        "name": "Filter replacement interval"
       },
       "filter_remaining": {
-        "name": "Remaining filter runtime"
+        "name": "Filter runtime remaining"
       },
       "filter_runtime": {
         "name": "Filter runtime"
       },
       "incoming_air_temperature": {
-        "name": "Incoming air temperature"
+        "name": "Outdoor air temperature"
       },
       "supply_fan_speed": {
         "name": "Supply fan speed"
@@ -303,7 +347,7 @@
         "name": "Humidity"
       },
       "co2": {
-        "name": "CO2"
+        "name": "CO₂"
       },
       "temporary_until": {
         "name": "Temporary change until"
@@ -385,31 +429,88 @@
         }
       },
       "automatic_sensors": {
-        "name": "Automatic operation sensors",
+        "name": "Auto controlled by",
         "state": {
           "humidity": "Humidity",
-          "air_quality": "Air quality",
-          "both": "Both"
+          "air_quality": "CO₂",
+          "both": "Humidity and CO₂"
         }
       },
       "error_log": {
-        "name": "Error log"
+        "name": "Error log",
+        "state_attributes": {
+          "entries": {
+            "name": "Entries"
+          }
+        }
       },
       "day_plan": {
-        "name": "Daily schedule"
+        "name": "Today's schedule",
+        "state_attributes": {
+          "day_plan": {
+            "name": "ID of the daily schedule"
+          },
+          "week_plan": {
+            "name": "ID of the weekly schedule"
+          },
+          "slots": {
+            "name": "Switching times"
+          },
+          "functions": {
+            "name": "Functions"
+          }
+        }
       },
       "week_plan": {
-        "name": "Weekly schedule"
+        "name": "Weekly schedule",
+        "state_attributes": {
+          "week_plan": {
+            "name": "ID of the weekly schedule"
+          },
+          "days": {
+            "name": "Monday to Sunday"
+          },
+          "week_plans": {
+            "name": "All weekly schedules"
+          },
+          "day_plans": {
+            "name": "All daily schedules"
+          }
+        }
       },
       "history": {
-        "name": "History"
+        "name": "Latest change",
+        "state_attributes": {
+          "by": {
+            "name": "By"
+          },
+          "time": {
+            "name": "Time"
+          },
+          "entries": {
+            "name": "All entries"
+          }
+        }
       },
       "radio_duty_cycle": {
-        "name": "Radio duty cycle"
+        "name": "Radio duty cycle",
+        "state_attributes": {
+          "last_24_hours": {
+            "name": "Last 24 hours"
+          },
+          "maximum": {
+            "name": "Maximum"
+          }
+        }
       },
       "users": {
-        "name": "Users",
-        "unit_of_measurement": "users"
+        "name": "Paired apps",
+        "unit_of_measurement": "apps",
+        "state_attributes": {
+          "users": {
+            "name": "Apps"
+          }
+        }
       },
       "country": {
         "name": "Country",
@@ -424,6 +525,11 @@
           "switzerland": "Switzerland",
           "austria": "Austria",
           "belgium": "Belgium"
+        },
+        "state_attributes": {
+          "time_zone": {
+            "name": "Time zone"
+          }
         }
       },
       "network_connection": {
@@ -438,11 +544,28 @@
         "name": "System version"
       },
       "firmware_update": {
-        "name": "Firmware update",
+        "name": "Unit firmware",
         "state": {
           "up_to_date": "Up to date",
           "updating": "Updating",
           "queued": "Queued"
+        },
+        "state_attributes": {
+          "updating": {
+            "name": "Updating"
+          },
+          "progress": {
+            "name": "Progress"
+          },
+          "remaining_minutes": {
+            "name": "Remaining minutes"
+          },
+          "up_to_date": {
+            "name": "Up to date"
+          },
+          "queued": {
+            "name": "Queued"
+          }
         }
       }
     },
@@ -451,16 +574,47 @@
         "name": "Central ventilation"
       },
       "summer_ventilation": {
-        "name": "Summer ventilation"
+        "name": "Summer ventilation",
+        "state_attributes": {
+          "duration_hours": {
+            "name": "Duration in hours"
+          },
+          "ends_at": {
+            "name": "End"
+          }
+        }
       },
       "summer_ventilation_enabled": {
         "name": "Enable summer ventilation"
       },
       "boost": {
-        "name": "Boost"
+        "name": "Boost",
+        "state_attributes": {
+          "duration_minutes": {
+            "name": "Duration in minutes"
+          },
+          "ends_at": {
+            "name": "End"
+          }
+        }
       },
       "absence_planner": {
-        "name": "Absence planner"
+        "name": "Absence planner",
+        "state_attributes": {
+          "starts_at": {
+            "name": "Start"
+          },
+          "ends_at": {
+            "name": "End"
+          },
+          "active": {
+            "name": "Running now",
+            "state": {
+              "true": "Yes",
+              "false": "No"
+            }
+          }
+        }
       },
       "remote_access": {
         "name": "Internet access"
@@ -488,15 +642,15 @@
         "name": "Boost duration"
       },
       "level_one_runtime": {
-        "name": "Level 1 runtime per hour"
+        "name": "Level 1 per hour"
       }
     },
     "datetime": {
       "absence_start": {
-        "name": "Absence start"
+        "name": "Absence from"
       },
       "absence_end": {
-        "name": "Absence end"
+        "name": "Absence until"
       }
     },
     "text": {
@@ -515,112 +669,112 @@
   },
   "exceptions": {
     "certificate_changed": {
-      "message": "The ConnectBox certificate has changed. Open the integration and confirm pairing again only if you expect the change."
+      "message": "The ConnectBox identifies itself differently than during the setup. Open the integration and pair it again only if you expect this."
     },
     "summer_not_supported": {
       "message": "Summer ventilation is not supported by the attached units."
     },
     "summer_disabled": {
-      "message": "Enable the summer ventilation function in its settings or in the Zehnder app before starting an interval."
+      "message": "First switch on “Enable summer ventilation” or allow the summer ventilation in the Zehnder app."
     },
     "summer_duration_unavailable": {
-      "message": "The ConnectBox does not report a valid summer ventilation duration. Refresh the integration and check the app settings."
+      "message": "The ConnectBox does not report a valid summer ventilation duration. Check the setting in the Zehnder app."
     },
     "summer_mode_unavailable": {
-      "message": "Summer ventilation is only available in automatic or manual operation."
+      "message": "Summer ventilation is only available in the operating modes Automatic and Manual."
     },
     "situation_unavailable": {
-      "message": "The current situation does not allow this change. Select At home or Away first."
+      "message": "This is not possible in the current situation. Select At home or Away first."
     },
     "summer_state_unavailable": {
-      "message": "The current summer ventilation state is unknown. Refresh the integration before trying again."
+      "message": "It is not known whether the summer ventilation is running. Reload the integration and try again."
     },
     "invalid_summer_configuration": {
-      "message": "Provide a valid summer ventilation function setting or duration."
+      "message": "State whether summer ventilation is allowed or how long it takes."
     },
     "invalid_summer_duration": {
-      "message": "Set the summer ventilation duration to a whole number of hours between 1 and 24."
+      "message": "Summer ventilation can take 1 to 24 hours, in whole hours only."
     },
     "summer_settings_unavailable": {
-      "message": "The summer ventilation settings are not available from the ConnectBox."
+      "message": "The ConnectBox does not report its summer ventilation settings."
     },
     "summer_running": {
-      "message": "Stop the summer ventilation interval before changing its settings."
+      "message": "End the running summer ventilation first."
     },
     "invalid_level": {
-      "message": "Select a ventilation level between 0 and 4, or Auto when supported."
+      "message": "Select a level from 0 to 4 or Auto (sensor)."
     },
     "level_zero_unsupported": {
-      "message": "This ventilation unit does not support level 0. Use central standby instead."
+      "message": "This ventilation unit cannot be switched off on its own. Switch off the central ventilation instead."
     },
     "sensor_board_unavailable": {
-      "message": "Auto requires a reported sensor board or an existing sensor-controlled room setting."
+      "message": "Auto (sensor) is only available on ventilation units with a sensor board."
     },
     "situation_not_configured": {
-      "message": "The room does not report a level setting for this situation."
+      "message": "The room does not report a level for this situation."
     },
     "situation_not_selectable": {
-      "message": "Only the situations At home and Away can be selected."
+      "message": "Only At home and Away can be selected. The schedule or the operating mode switches to the others."
     },
     "device_unavailable": {
-      "message": "The ventilation unit is no longer available. Refresh the integration."
+      "message": "This ventilation unit is no longer connected to the ConnectBox."
     },
     "room_unavailable": {
-      "message": "The room is no longer available. Refresh the integration."
+      "message": "This room no longer exists on the ConnectBox."
     },
     "filter_reset_unsupported": {
-      "message": "Filter reset is not supported for this ventilation unit."
+      "message": "The filter timer of this ventilation unit cannot be reset."
     },
     "filter_runtime_unavailable": {
-      "message": "The filter runtime is not available. Wait for a telemetry update before resetting the filter timer."
+      "message": "The ventilation unit does not report its filter runtime at the moment. Try again later."
     },
     "invalid_summer_role": {
-      "message": "Choose supply and exhaust, supply, or exhaust as the summer ventilation role."
+      "message": "Choose supply and exhaust, supply, or exhaust."
     },
     "summer_role_interval_active": {
-      "message": "The summer ventilation role cannot be changed while a summer ventilation interval is running."
+      "message": "End the running summer ventilation first. The role cannot be changed before."
     },
     "summer_role_unsupported": {
-      "message": "Changing the summer ventilation role is not supported for this ventilation unit."
+      "message": "The summer ventilation role of this ventilation unit cannot be changed."
     },
     "summer_role_unavailable": {
-      "message": "The ventilation unit does not currently report its summer ventilation role."
+      "message": "The ventilation unit does not report its summer ventilation role at the moment."
     },
     "invalid_boost_duration": {
-      "message": "Choose a boost duration between 15 and 120 minutes in steps of 15."
+      "message": "A boost can take 15 to 120 minutes, in steps of 15 minutes."
     },
     "boost_active": {
-      "message": "The boost duration cannot be changed while a boost is running."
+      "message": "End the running boost first. Its duration cannot be changed before."
     },
     "boost_unsupported": {
-      "message": "The boost is not available for this room."
+      "message": "There is no boost in this room."
     },
     "boost_mode_unavailable": {
-      "message": "A boost can only be started in automatic or manual mode."
+      "message": "A boost only starts in the operating modes Automatic and Manual."
     },
     "boost_duration_unavailable": {
       "message": "The room does not report a valid boost duration."
     },
     "invalid_level_one_runtime": {
-      "message": "Choose 15, 30, 45 or 60 minutes as the runtime of level 1 per hour."
+      "message": "Level 1 can run for 15, 30, 45 or 60 minutes per hour."
     },
     "level_one_runtime_unsupported": {
-      "message": "Changing the runtime of level 1 is not supported for this ventilation unit."
+      "message": "The runtime of level 1 cannot be changed on this ventilation unit."
     },
     "level_one_runtime_unavailable": {
-      "message": "The ventilation unit does not currently report the runtime of level 1."
+      "message": "The ventilation unit does not report the runtime of level 1 at the moment."
     },
     "command_rejected": {
-      "message": "The ConnectBox rejected the command. Check its operating state and settings in the app."
+      "message": "The ConnectBox rejected this. Check the operating mode and the settings in the Zehnder app."
     },
     "command_failed": {
-      "message": "The ConnectBox did not provide a valid confirmation of the change. Check the actual device state before trying again."
+      "message": "The ConnectBox did not confirm the change. Check the state of the unit before you try again."
     },
     "cannot_connect": {
-      "message": "Communication with the ConnectBox failed. Check the connection and the actual device state before trying again."
+      "message": "The ConnectBox does not answer at the moment. Check the state of the unit before you try again."
     },
     "week_plan_unknown": {
-      "message": "The ConnectBox does not list this weekly schedule. Refresh the integration."
+      "message": "This weekly schedule no longer exists on the ConnectBox."
     },
     "absence_period_missing": {
       "message": "Set the start and end of the absence first."
@@ -635,7 +789,7 @@
       "message": "Another app is editing this schedule. Try again once it is saved there."
     },
     "plan_unknown": {
-      "message": "The ConnectBox does not list this schedule. Use a schedule's name or ID as shown in the weekly schedule sensor."
+      "message": "This schedule does not exist on the ConnectBox. The sensor “Weekly schedule” lists the names and IDs of all schedules in its attributes."
     },
     "plan_ambiguous": {
       "message": "Several schedules have this name. Use the schedule's ID instead."
@@ -647,7 +801,7 @@
       "message": "A weekly schedule still uses this daily schedule. Change the weekly schedule first."
     },
     "schedules_unavailable": {
-      "message": "The schedules are not available from the ConnectBox yet. Try again after the next update."
+      "message": "The schedules are not loaded yet. Try again in a minute."
     },
     "day_plan_incomplete": {
       "message": "A new daily schedule needs a name and its switching times."
@@ -656,31 +810,31 @@
       "message": "A new weekly schedule needs a name and its daily schedules."
     },
     "invalid_day_plan_slots": {
-      "message": "A daily schedule needs switching times within the day, each only once, one of them at 00:00."
+      "message": "Each switching time may only occur once, and one of them must be at 00:00."
     },
     "invalid_week_plan_days": {
-      "message": "Give one daily schedule for every day, or one for the whole week."
+      "message": "Give seven daily schedules from Monday to Sunday, or one for the whole week."
     },
     "function_room_invalid": {
-      "message": "A boost needs a room whose ventilation unit offers the boost."
+      "message": "Choose a room for the boost whose ventilation unit offers it."
     },
     "config_entry_required": {
-      "message": "Several ConnectBoxes are set up. Select the one to change."
+      "message": "Several ConnectBoxes are set up. Select the one you mean."
     },
     "not_loaded": {
-      "message": "The ConnectBox is not loaded."
+      "message": "The ConnectBox is not loaded at the moment."
     },
     "site_locked": {
       "message": "Another app is editing the system settings. Try again once they are saved there."
     },
     "invalid_name": {
-      "message": "Enter a name of 1 to {max_bytes} bytes."
+      "message": "The name must have 1 to {max_bytes} characters. Accented letters count twice."
     },
     "language_not_selectable": {
       "message": "Choose German, English, French or Dutch, as in the app."
     },
     "presence_needs_schedule": {
-      "message": "At home and away can only be switched this way while the schedule runs (automatic mode)."
+      "message": "At home can only be switched in the operating mode Automatic."
     },
     "firmware_update_locked": {
       "message": "Another app is updating the firmware."
@@ -689,89 +843,131 @@
       "message": "A firmware upload is already running."
     },
     "firmware_not_newer": {
-      "message": "No firmware package newer than the installed version was found in the folder zehnder_connectbox."
+      "message": "The folder zehnder_connectbox holds no firmware that is newer than the installed one."
     },
     "firmware_invalid": {
-      "message": "The firmware package changed or is no longer valid. Copy it again from the official app."
+      "message": "The firmware file was changed or is damaged. Copy it from the Zehnder app again."
     },
     "update_failed": {
       "message": "The ConnectBox cannot be reached: {error}"
     }
   },
+  "selector": {
+    "slots": {
+      "fields": {
+        "start": {
+          "name": "From"
+        },
+        "situation": {
+          "name": "Situation"
+        }
+      }
+    },
+    "functions": {
+      "fields": {
+        "start": {
+          "name": "From"
+        },
+        "function": {
+          "name": "Function"
+        },
+        "duration_minutes": {
+          "name": "Duration"
+        },
+        "room": {
+          "name": "Room",
+          "description": "Only for a boost: name of the room as in the Zehnder app."
+        }
+      }
+    },
+    "situation": {
+      "options": {
+        "awake": "At home",
+        "asleep": "Asleep",
+        "away": "Away"
+      }
+    },
+    "function": {
+      "options": {
+        "boost": "Boost",
+        "summer_ventilation": "Summer ventilation"
+      }
+    }
+  },
   "services": {
     "save_day_plan": {
       "name": "Save daily schedule",
-      "description": "Adds a daily schedule or changes one, as on the app's plan page. Parts that are left out stay as they are.",
+      "description": "Adds a daily schedule or changes an existing one. Whatever you leave out stays as it is.",
       "fields": {
         "config_entry_id": {
           "name": "ConnectBox",
-          "description": "The ConnectBox to change; only needed with several."
+          "description": "Only needed if several are set up."
         },
         "plan": {
-          "name": "Schedule",
-          "description": "Name or ID of the daily schedule to change. Leave out to add a new one."
+          "name": "Existing schedule",
+          "description": "Name of the daily schedule you want to change. Leave it empty to add a new one."
         },
         "name": {
           "name": "Name",
-          "description": "Name of the schedule (up to 32 bytes)."
+          "description": "Name of the new schedule or new name of the existing one, 32 characters at most."
         },
         "slots": {
           "name": "Switching times",
-          "description": "List of {start: HH:MM, situation: awake, asleep or away}; one of them at 00:00."
+          "description": "Which situation applies from which time. One switching time must be at 00:00."
         },
         "functions": {
-          "name": "Functions",
-          "description": "List of {start: HH:MM, function: boost or summer_ventilation, duration_minutes, room}; the room (name or ID) is needed for a boost. An empty list removes all functions."
+          "name": "Additional functions",
+          "description": "Boosts and summer ventilation at fixed times."
         }
       }
     },
     "remove_day_plan": {
       "name": "Remove daily schedule",
-      "description": "Removes a daily schedule that no weekly schedule uses.",
+      "description": "Deletes a daily schedule that no weekly schedule uses.",
       "fields": {
         "config_entry_id": {
           "name": "ConnectBox",
-          "description": "The ConnectBox to change; only needed with several."
+          "description": "Only needed if several are set up."
         },
         "plan": {
-          "name": "Schedule",
-          "description": "Name or ID of the daily schedule."
+          "name": "Daily schedule",
+          "description": "Name of the daily schedule to delete."
         }
       }
     },
     "save_week_plan": {
       "name": "Save weekly schedule",
-      "description": "Adds a weekly schedule or changes one. Parts that are left out stay as they are.",
+      "description": "Adds a weekly schedule or changes an existing one. Whatever you leave out stays as it is.",
       "fields": {
         "config_entry_id": {
           "name": "ConnectBox",
-          "description": "The ConnectBox to change; only needed with several."
+          "description": "Only needed if several are set up."
         },
         "plan": {
-          "name": "Schedule",
-          "description": "Name or ID of the weekly schedule to change. Leave out to add a new one."
+          "name": "Existing schedule",
+          "description": "Name of the weekly schedule you want to change. Leave it empty to add a new one."
         },
         "name": {
           "name": "Name",
-          "description": "Name of the schedule (up to 32 bytes)."
+          "description": "Name of the new schedule or new name of the existing one, 32 characters at most."
         },
         "days": {
-          "name": "Days",
-          "description": "Daily schedules (name or ID) for Monday to Sunday, or one for the whole week."
+          "name": "Daily schedules",
+          "description": "Seven daily schedules from Monday to Sunday, or one for the whole week."
         }
       }
     },
     "remove_week_plan": {
       "name": "Remove weekly schedule",
-      "description": "Removes a weekly schedule that is not active.",
+      "description": "Deletes a weekly schedule that is not active.",
       "fields": {
         "config_entry_id": {
           "name": "ConnectBox",
-          "description": "The ConnectBox to change; only needed with several."
+          "description": "Only needed if several are set up."
         },
         "plan": {
-          "name": "Schedule",
-          "description": "Name or ID of the weekly schedule."
+          "name": "Weekly schedule",
+          "description": "Name of the weekly schedule to delete."
         }
       }
     }

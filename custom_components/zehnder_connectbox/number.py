@@ -10,6 +10,7 @@ from homeassistant.components.number import (
     NumberDeviceClass,
     NumberEntity,
     NumberEntityDescription,
+    NumberMode,
 )
 from homeassistant.const import EntityCategory, UnitOfTime
 from homeassistant.core import HomeAssistant
@@ -60,6 +61,7 @@ UNIT_NUMBERS = (
         native_min_value=BOOST_DURATION_MINIMUM,
         native_max_value=BOOST_DURATION_MAXIMUM,
         native_step=BOOST_DURATION_STEP,
+        mode=NumberMode.BOX,
         value_fn=lambda unit: (
             unit.room.boost_duration if supports_boost(unit.room, unit.device) else None
         ),
@@ -77,6 +79,7 @@ UNIT_NUMBERS = (
         native_min_value=LEVEL_ONE_RUNTIME_VALUES[0],
         native_max_value=LEVEL_ONE_RUNTIME_VALUES[-1],
         native_step=LEVEL_ONE_RUNTIME_VALUES[1] - LEVEL_ONE_RUNTIME_VALUES[0],
+        mode=NumberMode.BOX,
         value_fn=lambda unit: level_one_runtime(unit.device),
         set_fn=lambda client, unit, value: client.set_level_one_runtime(
             unit.device.device_id, value
@@ -92,6 +95,7 @@ SUMMER_DURATION = NumberEntityDescription(
     native_min_value=1,
     native_max_value=24,
     native_step=1,
+    mode=NumberMode.BOX,
 )
 
 
