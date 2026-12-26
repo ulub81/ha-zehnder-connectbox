@@ -152,9 +152,6 @@ PRESENCE_LOCATION_AWAY = 2
 # Gateway results of the app's enumeration (LOCKED, NOT_EXIST).
 RESULT_NOT_EXIST = 7
 RESULT_LOCKED = 9
-# The ComfoConnect LAN C, which shares these numbers, reports a unit that is out
-# of radio reach with this result (NOT_REACHABLE).
-RESULT_NOT_REACHABLE = 3
 CORE_SEQUENCE = "core"
 FAN_STATE_SEQUENCE = "fan_state"
 # Read after the core telemetry of all units, each in its own sequence, so a
@@ -237,8 +234,6 @@ class ConnectBoxClient:
         self._version: VersionInfo | None = None
         self._property_cache: dict[DeviceKey, tuple[PropertyValue, ...]] = {}
         self._fully_requested_devices: set[DeviceKey] = set()
-        # Extra sequences a unit rejected; skipped until the next reload.
-        self._rejected_sequences: set[tuple[DeviceKey, str]] = set()
         # Sequences a unit did not answer; requested last and less often.
         self._failed_sequences: dict[tuple[DeviceKey, str], SequenceFailure] = {}
         self._schedules: Schedules | None = None
@@ -1672,10 +1667,8 @@ class ConnectBoxClient:
                 if read_completely or name == FAN_STATE_SEQUENCE:
                     sequences[name] = specs_for(device)
             for name, specs in sequences.items():
-                if not specs or (device_key, name) in self._rejected_sequences:
-                    continue
                 failure = self._failed_sequences.get((device_key, name))
-                if failure is not None and failure.retry_after > now:
+                if not specs or (failure is not None and failure.retry_after > now):
                     continue
                 sequence = PropertySequence(room_name, device, name, specs)
                 # The core sequence shows whether a unit answers again, so its
@@ -1693,22 +1686,16 @@ class ConnectBoxClient:
         ], complete
 
     def _read_property_sequence(self, sequence: PropertySequence) -> None:
-        """Request one sequence and remember whether the unit answered it."""
+        """Request one sequence and remember whether the unit answered it.
+
+        A rejection is no different from a missing answer: a ConnectBox also
+        rejected (result 2) the core sequence of units that did not respond.
+        """
         key = (self._property_cache_key(sequence.device), sequence.name)
         try:
             self._request_properties(sequence.device, sequence.specs)
         except (ProtocolError, TransportError) as err:
-            if (
-                sequence.name != CORE_SEQUENCE
-                and isinstance(err, GatewayResponseError)
-                and err.result != RESULT_NOT_REACHABLE
-            ):
-                # The unit keeps its other telemetry; skip this sequence until
-                # the integration is reloaded.
-                self._rejected_sequences.add(key)
-                self._failed_sequences.pop(key, None)
-            else:
-                self._note_failure(sequence, err)
+            self._note_failure(sequence, err)
             raise
         failure = self._failed_sequences.get(key)
         if failure is None:
@@ -1830,9 +1817,6 @@ class ConnectBoxClient:
             if key in connected
         }
         self._fully_requested_devices.intersection_update(connected)
-        self._rejected_sequences = {
-            key for key in self._rejected_sequences if key[0] in connected
-        }
         self._failed_sequences = {
             key: value
             for key, value in self._failed_sequences.items()

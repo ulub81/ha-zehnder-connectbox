@@ -184,9 +184,9 @@ def optional_property_specs_for_device(
 EXHAUST_FAN_ENABLED = PropertySpec((38, 0, 5), 1)
 # Read with every property refresh in its own sequence after the core
 # telemetry, like the optional settings. A unit that rejects it keeps its
-# telemetry and is not asked again until the integration is reloaded. This
-# three-item sequence was read successfully from five ComfoSpot 50 units; the
-# two neighbouring values are requested only to keep that verified sequence.
+# telemetry and is asked for it last and less often. This three-item sequence
+# was read successfully from five ComfoSpot 50 units; the two neighbouring
+# values are requested only to keep that verified sequence.
 FAN_STATE_PROPERTY_SPECS = (
     EXHAUST_FAN_ENABLED,
     PropertySpec((38, 0, 6), 1),

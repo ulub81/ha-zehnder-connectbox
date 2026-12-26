@@ -162,7 +162,7 @@ class SilentUnitTests(unittest.TestCase):
 
     def test_units_behind_a_silent_unit_are_read_with_the_next_refresh(self):
         for error in (
-            GatewayResponseError(3, None),
+            GatewayResponseError(2, None),
             ProtocolError("timed out or disconnected awaiting response"),
             TransportError("connection lost"),
         ):
@@ -180,7 +180,7 @@ class SilentUnitTests(unittest.TestCase):
                     )
 
     def test_a_silent_unit_is_asked_last_and_less_often(self):
-        self.gateway.silent = {4: GatewayResponseError(3, None)}
+        self.gateway.silent = {4: GatewayResponseError(2, None)}
         attempts = []
         for minute in range(120):
             self.refresh(filters=minute % 15 == 0)
@@ -190,7 +190,7 @@ class SilentUnitTests(unittest.TestCase):
         self.assertEqual(attempts, [0, 1, 3, 8, 23, 38, 53, 68, 83, 98, 113])
 
     def test_a_unit_that_answers_again_returns_to_the_normal_refresh(self):
-        self.gateway.silent = {4: GatewayResponseError(3, None)}
+        self.gateway.silent = {4: GatewayResponseError(2, None)}
         for _ in range(2):
             self.refresh()
         self.gateway.silent = {}
@@ -207,7 +207,7 @@ class SilentUnitTests(unittest.TestCase):
 
     def test_a_complete_refresh_that_was_cut_short_is_made_up_for(self):
         # The coordinator asks for a complete refresh only every 15 minutes.
-        self.gateway.silent = {4: GatewayResponseError(3, None)}
+        self.gateway.silent = {4: GatewayResponseError(2, None)}
         self.refresh(filters=True)
         snapshot = self.refresh()
         self.assertEqual(
@@ -219,7 +219,7 @@ class SilentUnitTests(unittest.TestCase):
 
     def test_a_returning_unit_is_asked_for_all_its_values(self):
         self.refresh(filters=True)
-        self.gateway.silent = {4: GatewayResponseError(3, None)}
+        self.gateway.silent = {4: GatewayResponseError(2, None)}
         self.refresh()
         self.gateway.silent = {}
         self.refresh()
@@ -238,8 +238,8 @@ class SilentUnitTests(unittest.TestCase):
 
     def test_several_silent_units_do_not_hide_the_others(self):
         self.gateway.silent = {
-            4: GatewayResponseError(3, None),
-            6: GatewayResponseError(3, None),
+            4: GatewayResponseError(2, None),
+            6: GatewayResponseError(2, None),
         }
         self.refresh(filters=True)
         self.refresh()
@@ -251,31 +251,24 @@ class SilentUnitTests(unittest.TestCase):
                 attempts[unit] += unit in self.gateway.units_asked()
         self.assertEqual(attempts, {4: 6, 6: 6})
 
-    def test_a_missing_answer_to_an_extra_sequence_only_affects_that_unit(self):
-        self.gateway.silent = {(2, EXHAUST_FAN_ENABLED.key): ProtocolError("timed out")}
-        self.refresh(filters=True)
-        for _ in range(10):
-            snapshot = self.refresh()
-            self.assertEqual(self.fresh_units(snapshot), [1, 2, 3, 4, 5, 6])
-            self.assertEqual(
-                self.fresh_units(snapshot, EXHAUST_FAN_ENABLED), [1, 3, 4, 5, 6]
-            )
-
-    def test_an_extra_sequence_is_only_given_up_when_the_unit_rejects_it(self):
-        for result, returns in ((3, True), (2, False)):
-            with self.subTest(result=result):
+    def test_a_failed_extra_sequence_only_affects_that_unit(self):
+        for error in (GatewayResponseError(2, None), ProtocolError("timed out")):
+            with self.subTest(error=type(error).__name__):
                 self.setUp()
+                self.gateway.silent = {(2, EXHAUST_FAN_ENABLED.key): error}
                 self.refresh(filters=True)
-                self.gateway.silent = {
-                    (2, EXHAUST_FAN_ENABLED.key): GatewayResponseError(result, None)
-                }
-                self.refresh()
-                self.gateway.silent = {}
-                for _ in range(3):
+                for _ in range(10):
                     snapshot = self.refresh()
+                    self.assertEqual(self.fresh_units(snapshot), [1, 2, 3, 4, 5, 6])
                     self.assertEqual(
-                        2 in self.fresh_units(snapshot, EXHAUST_FAN_ENABLED), returns
+                        self.fresh_units(snapshot, EXHAUST_FAN_ENABLED),
+                        [1, 3, 4, 5, 6],
                     )
+
+                # It is asked for again without reloading the integration.
+                self.gateway.silent = {}
+                self.refresh(minutes=15)
+                self.assertIn(2, self.fresh_units(self.refresh(), EXHAUST_FAN_ENABLED))
 
     def test_all_units_return_after_a_general_failure(self):
         self.refresh(filters=True)
@@ -289,7 +282,7 @@ class SilentUnitTests(unittest.TestCase):
 
     def test_filter_reset_only_needs_the_written_unit(self):
         self.refresh(filters=True)
-        self.gateway.silent = {4: GatewayResponseError(3, None)}
+        self.gateway.silent = {4: GatewayResponseError(2, None)}
         key = next(
             value.key
             for room in self.client._read_rooms()
@@ -311,19 +304,19 @@ class SilentUnitTests(unittest.TestCase):
             [0],
         )
 
-        self.gateway.silent = {5: GatewayResponseError(3, None)}
+        self.gateway.silent = {5: GatewayResponseError(2, None)}
         self.gateway.start_poll()
         with self.assertRaises(GatewayResponseError):
             self.client.reset_filter_timer(5, key)
 
     def test_log_names_a_silent_unit_once(self):
-        self.gateway.silent = {4: GatewayResponseError(3, None)}
+        self.gateway.silent = {4: GatewayResponseError(2, None)}
         with self.assertLogs(client_mod.__name__, "WARNING") as logs:
             for _ in range(60):
                 self.refresh()
         self.assertEqual(len(logs.records), 1)
         self.assertIn("Raum 4", logs.output[0])
-        self.assertIn("gateway returned result 3", logs.output[0])
+        self.assertIn("gateway returned result 2", logs.output[0])
 
         self.gateway.silent = {}
         with self.assertLogs(client_mod.__name__, "INFO") as logs:

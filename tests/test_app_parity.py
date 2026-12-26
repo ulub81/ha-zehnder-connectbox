@@ -739,7 +739,7 @@ class SlowSequenceTests(unittest.TestCase):
         self.assertNotIn((38, 0, 14), sent)
         self.assertNotIn((37, 0, 2), sent)
 
-    def test_a_rejected_sequence_is_skipped_until_reload(self):
+    def test_a_rejected_sequence_is_requested_last_from_then_on(self):
         client, sent = self.make(reject={(38, 0, 13)})
         rooms = decode_rooms(rooms_message())
         client._read_device_properties(rooms, include_filter_properties=True)
@@ -747,8 +747,8 @@ class SlowSequenceTests(unittest.TestCase):
         self.assertNotIn((37, 0, 2), sent)
         sent.clear()
         client._read_device_properties(rooms, include_filter_properties=True)
-        self.assertNotIn((38, 0, 13), sent)
         self.assertIn((37, 0, 2), sent)
+        self.assertEqual(sent[-1], (38, 0, 13))
 
 
 class SettingEntityTests(unittest.TestCase):
