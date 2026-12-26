@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from uuid import UUID, uuid4
 
 from .const import (
@@ -101,6 +102,11 @@ from .protocol import (
 from .session import ConnectBoxSession, GatewayResponseError
 from .transport import ConnectBoxTransport, TransportError
 
+_LOGGER = logging.getLogger(__name__)
+
+# Device ID, product type and product variant of a unit.
+DeviceKey = tuple[int, int, int | None]
+
 PAIRING_NICKNAME = "Home Assistant"
 PROPERTY_SETTLE_TIMEOUT = 5.0
 LEVEL_SETTLE_TIMEOUT = 5.0
@@ -146,14 +152,25 @@ PRESENCE_LOCATION_AWAY = 2
 # Gateway results of the app's enumeration (LOCKED, NOT_EXIST).
 RESULT_NOT_EXIST = 7
 RESULT_LOCKED = 9
-# Slow sequences read with the filter refresh, each in its own sequence after
-# the optional settings, so a unit that rejects one keeps its other telemetry.
-SLOW_PROPERTY_SEQUENCES: dict[
+# The ComfoConnect LAN C, which shares these numbers, reports a unit that is out
+# of radio reach with this result (NOT_REACHABLE).
+RESULT_NOT_REACHABLE = 3
+CORE_SEQUENCE = "core"
+FAN_STATE_SEQUENCE = "fan_state"
+# Read after the core telemetry of all units, each in its own sequence, so a
+# unit that rejects one keeps its other telemetry. The fan state is read with
+# every property refresh, the others with the filter refresh.
+EXTRA_PROPERTY_SEQUENCES: dict[
     str, Callable[[AttachedDevice], tuple[PropertySpec, ...]]
 ] = {
+    FAN_STATE_SEQUENCE: fan_state_property_specs_for_device,
+    "optional": optional_property_specs_for_device,
     "settings": settings_property_specs_for_device,
     "error_hours": error_hours_property_specs_for_device,
 }
+# How long a sequence is left out after its first, second, third and any further
+# failure. After the first one it is tried again with the next refresh.
+SEQUENCE_RETRY_PAUSES = (0.0, 2 * 60.0, 5 * 60.0, 15 * 60.0)
 # The app's manual mode offers the situations at home and away. The run-state
 # update carries them as the user location next to the run mode.
 SITUATION_LOCATIONS = {
@@ -176,6 +193,28 @@ class PairingError(ConnectionError):
     """Raised when physical ConnectBox pairing does not complete."""
 
 
+@dataclass(frozen=True, slots=True)
+class PropertySequence:
+    """One bounded property read of a unit."""
+
+    room_name: str
+    device: AttachedDevice
+    name: str
+    specs: tuple[PropertySpec, ...]
+
+
+@dataclass(slots=True)
+class SequenceFailure:
+    """A property sequence that a unit did not answer."""
+
+    count: int = 0
+    """Failures that were not yet made up for by as many answers."""
+    retry_after: float = 0.0
+    """Monotonic time from which the sequence is requested again."""
+    reported: bool = False
+    """Whether the failure was logged as a warning."""
+
+
 class ConnectBoxClient:
     """Synchronous state and command client with one shared TLS session."""
 
@@ -196,16 +235,12 @@ class ConnectBoxClient:
         self._transport: ConnectBoxTransport | None = None
         self._session: ConnectBoxSession | None = None
         self._version: VersionInfo | None = None
-        self._property_cache: dict[
-            tuple[int, int, int | None], tuple[PropertyValue, ...]
-        ] = {}
-        self._fully_requested_devices: set[tuple[int, int, int | None]] = set()
-        self._rejected_optional_devices: set[tuple[int, int, int | None]] = set()
-        self._rejected_fan_state_devices: set[tuple[int, int, int | None]] = set()
-        # Units that rejected one of the slow sequences, per sequence.
-        self._rejected_slow_devices: dict[str, set[tuple[int, int, int | None]]] = {
-            name: set() for name in SLOW_PROPERTY_SEQUENCES
-        }
+        self._property_cache: dict[DeviceKey, tuple[PropertyValue, ...]] = {}
+        self._fully_requested_devices: set[DeviceKey] = set()
+        # Extra sequences a unit rejected; skipped until the next reload.
+        self._rejected_sequences: set[tuple[DeviceKey, str]] = set()
+        # Sequences a unit did not answer; requested last and less often.
+        self._failed_sequences: dict[tuple[DeviceKey, str], SequenceFailure] = {}
         self._schedules: Schedules | None = None
         self._schedules_read: float | None = None
         self._schedules_unsupported = False
@@ -1561,129 +1596,200 @@ class ConnectBoxClient:
         expected_property_values: dict[tuple[int, tuple[int, int, int]], bytes]
         | None = None,
     ) -> tuple[Room, ...]:
-        devices = [
-            device for room in rooms for device in room.devices if is_supported(device)
-        ]
-        if not devices:
-            return rooms
+        """Request the properties of the units and read them back.
 
+        The gateway asks the units by radio, so a unit may not answer. That
+        ends the refresh, because the sequence may remain open on the gateway,
+        which may also refuse a new connection right away. From then on the
+        sequence is requested last. In its usual place it would end every
+        refresh before the units behind it are read.
+        """
+        if expected_property_values:
+            return self._read_back_properties(rooms, expected_property_values)
+
+        stages, complete = self._plan_property_sequences(
+            rooms, include_filter_properties=include_filter_properties
+        )
+        self._fully_requested_devices -= complete
         try:
-            fan_state_devices: list[AttachedDevice] = []
-            optional_devices: list[AttachedDevice] = []
-            slow_devices: dict[str, list[AttachedDevice]] = {
-                name: [] for name in SLOW_PROPERTY_SEQUENCES
-            }
-            for device in devices:
-                device_key = self._property_cache_key(device)
-                request_filter_properties = (
-                    include_filter_properties
-                    or device_key not in self._fully_requested_devices
-                )
-                specs = property_specs_for_device(
-                    device,
-                    include_filter_properties=request_filter_properties,
-                )
-                self._request_properties(device, specs)
-                if (
-                    not expected_property_values
-                    and device_key not in self._rejected_fan_state_devices
-                    and fan_state_property_specs_for_device(device)
-                ):
-                    fan_state_devices.append(device)
-                if (
-                    request_filter_properties
-                    and not expected_property_values
-                    and device_key not in self._rejected_optional_devices
-                    and optional_property_specs_for_device(device)
-                ):
-                    optional_devices.append(device)
-                if request_filter_properties and not expected_property_values:
-                    for name, specs_for in SLOW_PROPERTY_SEQUENCES.items():
-                        if device_key not in self._rejected_slow_devices[
-                            name
-                        ] and specs_for(device):
-                            slow_devices[name].append(device)
-                if request_filter_properties:
-                    self._fully_requested_devices.add(device_key)
-
-            # Complete the normal property reads before an optional sequence
-            # can be rejected and require a new connection.
-            core_rooms = self._read_rooms()
-            for device in fan_state_devices:
-                try:
-                    self._request_properties(
-                        device, fan_state_property_specs_for_device(device)
-                    )
-                except GatewayResponseError:
-                    # As for the optional settings below: keep the completed
-                    # core telemetry and skip this unit's fan state until the
-                    # integration is reloaded.
-                    self._rejected_fan_state_devices.add(
-                        self._property_cache_key(device)
-                    )
-                    self.close()
-                    return core_rooms
-            for device in optional_devices:
-                try:
-                    self._request_properties(
-                        device, optional_property_specs_for_device(device)
-                    )
-                except GatewayResponseError:
-                    # A rejected sequence may remain open on the gateway.
-                    # Keep the completed core telemetry and skip this optional
-                    # sequence until the integration is reloaded.
-                    self._rejected_optional_devices.add(
-                        self._property_cache_key(device)
-                    )
-                    self.close()
-                    return core_rooms
-            for name, specs_for in SLOW_PROPERTY_SEQUENCES.items():
-                for device in slow_devices[name]:
-                    try:
-                        self._request_properties(device, specs_for(device))
-                    except GatewayResponseError:
-                        # As above: skip this sequence for the unit until the
-                        # integration is reloaded.
-                        self._rejected_slow_devices[name].add(
-                            self._property_cache_key(device)
-                        )
-                        self.close()
-                        return core_rooms
-
-            if not expected_property_values:
-                if fan_state_devices or optional_devices or any(slow_devices.values()):
-                    return self._read_rooms()
-                return core_rooms
-
-            # A filter reset is a write and must still be verified promptly.
-            deadline = time.monotonic() + PROPERTY_SETTLE_TIMEOUT
-            refreshed = core_rooms
-            while True:
-                found = {
-                    (device.device_id, value.key.value_identity): value.value
-                    for room in refreshed
-                    for device in room.devices
-                    for value in device.properties
-                    if value.value is not None
-                }
-                if all(
-                    found.get(identity) == value
-                    for identity, value in expected_property_values.items()
-                ):
-                    return refreshed
-                if time.monotonic() >= deadline:
-                    raise ProtocolError(
-                        "gateway did not report the reset filter runtime"
-                    )
-                time.sleep(0.2)
-                refreshed = self._read_rooms()
+            for stage in stages:
+                if not stage:
+                    continue
+                while stage:
+                    self._read_property_sequence(stage[0])
+                    del stage[0]
+                rooms = self._read_rooms()
         except (ProtocolError, TransportError):
-            if expected_property_values:
-                raise
-            # Device-specific telemetry is optional. Preserve the core room state
-            # and reconnect on the next coordinator refresh.
+            # Device-specific telemetry is optional. Preserve the state read so
+            # far and reconnect on the next coordinator refresh.
             self.close()
-            return rooms
+        # A unit whose complete read was cut short gets it with the next refresh.
+        cut_short = {
+            self._property_cache_key(sequence.device)
+            for stage in stages
+            for sequence in stage
+        }
+        self._fully_requested_devices |= complete - cut_short
+        return rooms
+
+    def _plan_property_sequences(
+        self, rooms: tuple[Room, ...], *, include_filter_properties: bool
+    ) -> tuple[list[list[PropertySequence]], set[DeviceKey]]:
+        """Return the sequences to request and the units read completely.
+
+        The sequences come in three stages: the core telemetry of all units,
+        their extra sequences, and what a unit recently did not answer.
+        """
+        now = time.monotonic()
+        usual: dict[str, list[PropertySequence]] = {
+            name: [] for name in (CORE_SEQUENCE, *EXTRA_PROPERTY_SEQUENCES)
+        }
+        last: list[tuple[float, PropertySequence]] = []
+        complete: set[DeviceKey] = set()
+        units = [
+            (room.name, device)
+            for room in rooms
+            for device in room.devices
+            if is_supported(device)
+        ]
+        for room_name, device in units:
+            device_key = self._property_cache_key(device)
+            core_failure = self._failed_sequences.get((device_key, CORE_SEQUENCE))
+            if core_failure is not None and core_failure.retry_after > now:
+                continue
+            read_completely = (
+                include_filter_properties
+                or device_key not in self._fully_requested_devices
+            )
+            if read_completely:
+                complete.add(device_key)
+            sequences = {
+                CORE_SEQUENCE: property_specs_for_device(
+                    device, include_filter_properties=read_completely
+                )
+            }
+            for name, specs_for in EXTRA_PROPERTY_SEQUENCES.items():
+                if read_completely or name == FAN_STATE_SEQUENCE:
+                    sequences[name] = specs_for(device)
+            for name, specs in sequences.items():
+                if not specs or (device_key, name) in self._rejected_sequences:
+                    continue
+                failure = self._failed_sequences.get((device_key, name))
+                if failure is not None and failure.retry_after > now:
+                    continue
+                sequence = PropertySequence(room_name, device, name, specs)
+                # The core sequence shows whether a unit answers again, so its
+                # other sequences wait for it.
+                if (failure := core_failure or failure) is not None:
+                    last.append((failure.retry_after, sequence))
+                else:
+                    usual[name].append(sequence)
+        core, *extras = usual.values()
+        last.sort(key=lambda item: item[0])
+        return [
+            core,
+            [sequence for extra in extras for sequence in extra],
+            [sequence for _retry_after, sequence in last],
+        ], complete
+
+    def _read_property_sequence(self, sequence: PropertySequence) -> None:
+        """Request one sequence and remember whether the unit answered it."""
+        key = (self._property_cache_key(sequence.device), sequence.name)
+        try:
+            self._request_properties(sequence.device, sequence.specs)
+        except (ProtocolError, TransportError) as err:
+            if (
+                sequence.name != CORE_SEQUENCE
+                and isinstance(err, GatewayResponseError)
+                and err.result != RESULT_NOT_REACHABLE
+            ):
+                # The unit keeps its other telemetry; skip this sequence until
+                # the integration is reloaded.
+                self._rejected_sequences.add(key)
+                self._failed_sequences.pop(key, None)
+            else:
+                self._note_failure(sequence, err)
+            raise
+        failure = self._failed_sequences.get(key)
+        if failure is None:
+            return
+        # It returns to its usual place after as many answers as failures, so a
+        # unit that answers only now and then does not hold up the others.
+        failure.count -= 1
+        if failure.count == 0:
+            del self._failed_sequences[key]
+            if failure.reported:
+                _LOGGER.info(
+                    "The ventilation unit in %s reports its %s values again",
+                    sequence.room_name,
+                    sequence.name,
+                )
+
+    def _note_failure(
+        self, sequence: PropertySequence, err: ProtocolError | TransportError
+    ) -> None:
+        """Leave out a sequence for longer the more often it failed."""
+        device_key = self._property_cache_key(sequence.device)
+        failure = self._failed_sequences.setdefault(
+            (device_key, sequence.name), SequenceFailure()
+        )
+        failure.count = min(failure.count + 1, len(SEQUENCE_RETRY_PAUSES))
+        failure.retry_after = (
+            time.monotonic() + SEQUENCE_RETRY_PAUSES[failure.count - 1]
+        )
+        if sequence.name == CORE_SEQUENCE:
+            # Read the unit completely when it answers again.
+            self._fully_requested_devices.discard(device_key)
+        # A single failure can also be a lost connection to the gateway.
+        if failure.count > 1 and not failure.reported:
+            failure.reported = True
+            _LOGGER.warning(
+                "The ventilation unit in %s does not report its %s values (%s). "
+                "They are requested last and less often until it does",
+                sequence.room_name,
+                sequence.name,
+                err,
+            )
+        else:
+            _LOGGER.debug(
+                "No %s values from the ventilation unit in %s (%s)",
+                sequence.name,
+                sequence.room_name,
+                err,
+            )
+
+    def _read_back_properties(
+        self,
+        rooms: tuple[Room, ...],
+        expected: dict[tuple[int, tuple[int, int, int]], bytes],
+    ) -> tuple[Room, ...]:
+        """Verify a written property, such as the runtime of a reset filter.
+
+        Only the written unit is asked, so the command does not depend on the
+        other units. A write must be verified promptly, so errors are raised.
+        """
+        written_devices = {device_id for device_id, _identity in expected}
+        for room in rooms:
+            for device in room.devices:
+                if device.device_id in written_devices and is_supported(device):
+                    self._request_properties(device, property_specs_for_device(device))
+        deadline = time.monotonic() + PROPERTY_SETTLE_TIMEOUT
+        while True:
+            refreshed = self._read_rooms()
+            found = {
+                (device.device_id, value.key.value_identity): value.value
+                for room in refreshed
+                for device in room.devices
+                for value in device.properties
+                if value.value is not None
+            }
+            if all(
+                found.get(identity) == value for identity, value in expected.items()
+            ):
+                return refreshed
+            if time.monotonic() >= deadline:
+                raise ProtocolError("gateway did not report the reset filter runtime")
+            time.sleep(0.2)
 
     def _request_properties(
         self, device: AttachedDevice, specs: tuple[PropertySpec, ...]
@@ -1707,7 +1813,7 @@ class ConnectBoxClient:
             )
 
     @staticmethod
-    def _property_cache_key(device: AttachedDevice) -> tuple[int, int, int | None]:
+    def _property_cache_key(device: AttachedDevice) -> DeviceKey:
         """Return an identity that cannot cross device product profiles."""
         return device.device_id, device.product_type, device.product_variant
 
@@ -1724,10 +1830,14 @@ class ConnectBoxClient:
             if key in connected
         }
         self._fully_requested_devices.intersection_update(connected)
-        self._rejected_optional_devices.intersection_update(connected)
-        self._rejected_fan_state_devices.intersection_update(connected)
-        for rejected in self._rejected_slow_devices.values():
-            rejected.intersection_update(connected)
+        self._rejected_sequences = {
+            key for key in self._rejected_sequences if key[0] in connected
+        }
+        self._failed_sequences = {
+            key: value
+            for key, value in self._failed_sequences.items()
+            if key[0] in connected
+        }
         for room in rooms:
             for device in room.devices:
                 usable = tuple(value for value in device.properties if value.value)

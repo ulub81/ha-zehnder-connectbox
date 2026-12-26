@@ -77,7 +77,9 @@ with sanitized integration diagnostics.
 The integration reads gateway state every 10 seconds, fan speeds, temperatures,
 and fault values every minute, and filter counters every 15 minutes. If a
 device value is not yet available, it is checked again during the next
-scheduled refresh.
+scheduled refresh. A unit that does not answer is read last and, after repeated
+failures, only every 15 minutes, so the other units stay up to date; the Home
+Assistant log names the unit and the reason.
 
 The official Zehnder app is still used to commission the system and link
 ventilation units to the ConnectBox. It does not need to remain open for this

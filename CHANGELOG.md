@@ -5,6 +5,19 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep the other units up to date when one does not answer. A single unit used
+  to end every property refresh, so fan speeds, temperatures, faults and filter
+  counters of the units behind it in the list were never read. Such a unit is
+  now read last and, after repeated failures, only every 15 minutes, and the
+  log names it with the reason.
+- Make up for a refresh that was cut short with the next one instead of up to
+  15 minutes later.
+- Ask a unit for its fan state and settings again after it was out of reach
+  instead of skipping them until the integration is reloaded.
+- Reset a unit's filter timer even if another unit does not answer.
+
 ## [0.4.0] - 2026-11-20
 
 The remaining functions of the official app for ComfoSpot 50 systems, each
