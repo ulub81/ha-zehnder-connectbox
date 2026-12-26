@@ -25,3 +25,37 @@ jobs:
       - uses: actions/checkout@v4
       - uses: home-assistant/actions/hassfest@master
 
+  tests:
+    name: Tests (Home Assistant ${{ matrix.home-assistant }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported version, and the latest one.
+          - home-assistant: "2025.8"
+            python: "3.13"
+            packages: pytest-homeassistant-custom-component==0.13.272 "pycares<5"
+          - home-assistant: latest
+            python: "3.14"
+            packages: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -r requirements_test.txt ${{ matrix.packages }}
+      - run: pytest --timeout=60
+
+  lint:
+    name: Lint and types
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install -r requirements_test.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy custom_components/zehnder_connectbox
