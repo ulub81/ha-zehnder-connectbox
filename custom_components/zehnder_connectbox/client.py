@@ -168,6 +168,9 @@ EXTRA_PROPERTY_SEQUENCES: dict[
 # How long a sequence is left out after its first, second, third and any further
 # failure. After the first one it is tried again with the next refresh.
 SEQUENCE_RETRY_PAUSES = (0.0, 2 * 60.0, 5 * 60.0, 15 * 60.0)
+# A gateway that could not be reached for this long was probably restarted. It
+# may also refuse a connection right after a failed sequence, but only briefly.
+GATEWAY_RESTART_TIME = 45.0
 # The app's manual mode offers the situations at home and away. The run-state
 # update carries them as the user location next to the run mode.
 SITUATION_LOCATIONS = {
@@ -236,6 +239,8 @@ class ConnectBoxClient:
         self._fully_requested_devices: set[DeviceKey] = set()
         # Sequences a unit did not answer; requested last and less often.
         self._failed_sequences: dict[tuple[DeviceKey, str], SequenceFailure] = {}
+        # Monotonic time of the first failed connection attempt in a row.
+        self._unreachable_since: float | None = None
         self._schedules: Schedules | None = None
         self._schedules_read: float | None = None
         self._schedules_unsupported = False
@@ -1382,7 +1387,22 @@ class ConnectBoxClient:
             port=self._port,
             expected_fingerprint=self._certificate_sha256,
         )
-        transport.connect()
+        try:
+            transport.connect()
+        except TransportError:
+            if self._unreachable_since is None:
+                self._unreachable_since = time.monotonic()
+            raise
+        if (
+            self._unreachable_since is not None
+            and time.monotonic() - self._unreachable_since >= GATEWAY_RESTART_TIME
+        ):
+            # Silent units answered again after a restart of the gateway, so
+            # their pauses start over.
+            for failure in self._failed_sequences.values():
+                failure.count = 1
+                failure.retry_after = 0.0
+        self._unreachable_since = None
         self._transport = transport
         self._session = ConnectBoxSession(
             transport,

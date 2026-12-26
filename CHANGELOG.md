@@ -12,6 +12,11 @@ project follows [Semantic Versioning](https://semver.org/).
   which raised the radio duty cycle of a ConnectBox with six ComfoSpot 50
   units, two of which do not answer, from 37 % to 61 %.
 
+### Fixed
+
+- Ask a unit that does not answer again right after the ConnectBox was
+  restarted instead of up to 15 minutes later.
+
 ## [0.4.1] - 2026-12-26
 
 A unit that does not answer no longer keeps the values of the other units from

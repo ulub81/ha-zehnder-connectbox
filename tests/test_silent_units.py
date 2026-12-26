@@ -205,6 +205,36 @@ class SilentUnitTests(unittest.TestCase):
             self.assertIn(4, self.fresh_units(self.refresh()))
         self.assertEqual(self.gateway.units_asked(), [1, 2, 3, 4, 5, 6])
 
+    def lose_gateway(self, seconds):
+        """Let the connection fail like the coordinator's polls for a while."""
+        self.client.close()
+        for waited in (10, seconds - 10):
+            with self.assertRaises(TransportError):
+                self.client.read_snapshot(refresh_properties=False)
+            self.now += waited
+
+    def test_a_silent_unit_is_asked_again_after_a_gateway_restart(self):
+        self.gateway.silent = {4: GatewayResponseError(2, None)}
+        for _ in range(9):
+            self.refresh()
+        self.assertEqual(self.gateway.units_asked()[-1], 4)
+
+        # A gateway that only refuses a connection or two was not restarted.
+        for seconds in (12, 34):
+            self.lose_gateway(seconds)
+            self.refresh(minutes=0)
+            self.assertNotIn(4, self.gateway.units_asked())
+
+        # After a restart the unit is asked as often as after its first failure.
+        self.lose_gateway(70)
+        attempts = []
+        for minute in range(40):
+            self.refresh(minutes=minute > 0)
+            if 4 in self.gateway.units_asked():
+                attempts.append(minute)
+                self.assertEqual(self.gateway.units_asked()[-1], 4)
+        self.assertEqual(attempts, [0, 2, 7, 22, 37])
+
     def test_a_complete_refresh_that_was_cut_short_is_made_up_for(self):
         # The coordinator asks for a complete refresh only every 15 minutes.
         self.gateway.silent = {4: GatewayResponseError(2, None)}
